@@ -1,0 +1,396 @@
+import {
+  BedDouble,
+  CarFront,
+  Pencil,
+  Plus,
+  Receipt,
+  Search,
+  Trash2,
+  Utensils,
+  Wallet,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import type {
+  CategorySummary,
+  CurrencyCode,
+  Expense,
+  ExpenseCategory,
+  Friend,
+} from '../types/trip';
+import { formatMinorUnits } from '../utils/currency';
+import { CATEGORY_LABELS, computeExpenseShares } from '../utils/settlement';
+
+interface ReceiptsSectionProps {
+  expenses: Expense[];
+  friends: Friend[];
+  currency: CurrencyCode;
+  categoryBreakdown: CategorySummary[];
+  onOpenAddExpense: () => void;
+  onEditExpense: (expense: Expense) => void;
+  onDeleteExpense: (expenseId: string) => void;
+}
+
+const CATEGORY_ICON_MAP: Record<ExpenseCategory, typeof BedDouble> = {
+  lodging: BedDouble,
+  meals: Utensils,
+  transit: CarFront,
+  other: Wallet,
+};
+
+const CATEGORY_BAR_COLORS: Record<ExpenseCategory, string> = {
+  lodging: 'bg-blue-700',
+  meals: 'bg-emerald-600',
+  transit: 'bg-amber-500',
+  other: 'bg-slate-400',
+};
+
+const CATEGORY_DOT_COLORS: Record<ExpenseCategory, string> = {
+  lodging: 'bg-blue-700',
+  meals: 'bg-emerald-600',
+  transit: 'bg-amber-500',
+  other: 'bg-slate-400',
+};
+
+export function ReceiptsSection({
+  expenses,
+  friends,
+  currency,
+  categoryBreakdown,
+  onOpenAddExpense,
+  onEditExpense,
+  onDeleteExpense,
+}: ReceiptsSectionProps) {
+  const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const friendMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of friends) {
+      map.set(f.id, f.name);
+    }
+    return map;
+  }, [friends]);
+
+  const friendOrderIds = useMemo(() => friends.map((f) => f.id), [friends]);
+
+  const tripExpenses = useMemo(
+    () =>
+      expenses
+        .filter((e) => !e.isSettlement)
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [expenses],
+  );
+
+  const settlements = useMemo(
+    () =>
+      expenses
+        .filter((e) => e.isSettlement)
+        .sort((a, b) => b.date.localeCompare(a.date)),
+    [expenses],
+  );
+
+  const filteredExpenses = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return tripExpenses.filter((exp) => {
+      if (categoryFilter !== 'all' && exp.category !== categoryFilter) {
+        return false;
+      }
+      if (query) {
+        const payerName = (friendMap.get(exp.paidById) ?? '').toLowerCase();
+        const catLabel = CATEGORY_LABELS[exp.category].toLowerCase();
+        return (
+          exp.description.toLowerCase().includes(query) ||
+          payerName.includes(query) ||
+          catLabel.includes(query)
+        );
+      }
+      return true;
+    });
+  }, [tripExpenses, categoryFilter, searchQuery, friendMap]);
+
+  const totalTripSpend = useMemo(
+    () => tripExpenses.reduce((sum, e) => sum + e.amountMinor, 0),
+    [tripExpenses],
+  );
+
+  const formatParticipantSummary = (exp: Expense): string => {
+    const count = exp.participantIds.length;
+    if (count === friends.length && friends.length > 0) {
+      return `All ${count} friends`;
+    }
+    const names = exp.participantIds
+      .map((id) => friendMap.get(id))
+      .filter((name): name is string => Boolean(name));
+    if (names.length <= 3) {
+      return names.join(', ');
+    }
+    return `${names.slice(0, 2).join(', ')} +${names.length - 2} more`;
+  };
+
+  const formatPerShareSummary = (exp: Expense): string => {
+    if (exp.splitMode === 'custom') {
+      return 'Custom split';
+    }
+    const shares = computeExpenseShares(exp, friendOrderIds);
+    const values = Object.values(shares);
+    if (values.length === 0) return '';
+    return `${formatMinorUnits(values[0], currency)}/ea`;
+  };
+
+  return (
+    <section id="receipts" className="scroll-mt-20 space-y-6">
+      <div className="rounded-xl border border-slate-200 bg-white">
+        {/* Header & Category Breakdown */}
+        <div className="border-b border-slate-200 p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-slate-900">
+                Shared Receipts
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-500">
+                Use Edit on any receipt to adjust participants, payer, or split.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenAddExpense}
+              disabled={friends.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 self-start sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              <Plus className="h-4 w-4 text-blue-700" aria-hidden="true" />
+              <span>New Receipt</span>
+            </button>
+          </div>
+
+          {/* Stacked category bar (only shown when spend > 0) */}
+          {totalTripSpend > 0 && (
+            <div className="mt-4">
+              <div
+                className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100"
+                role="img"
+                aria-label="Trip spending breakdown by category"
+              >
+                {categoryBreakdown.map((cat) =>
+                  cat.totalMinor > 0 ? (
+                    <div
+                      key={cat.category}
+                      style={{ width: `${(cat.totalMinor / totalTripSpend) * 100}%` }}
+                      className={`${CATEGORY_BAR_COLORS[cat.category]} transition-all duration-200`}
+                      title={`${cat.label}: ${formatMinorUnits(cat.totalMinor, currency)} (${cat.percent}%)`}
+                    />
+                  ) : null,
+                )}
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-slate-600">
+                {categoryBreakdown.map((cat) => (
+                  <div key={cat.category} className="flex items-center gap-1.5">
+                    <span
+                      className={`inline-block h-2 w-2 rounded-xs ${CATEGORY_DOT_COLORS[cat.category]}`}
+                      aria-hidden="true"
+                    />
+                    <span className="font-medium text-slate-700">{cat.label}</span>
+                    <span className="font-mono text-slate-500 tabular-nums">
+                      {formatMinorUnits(cat.totalMinor, currency)}
+                    </span>
+                    <span className="text-slate-400 tabular-nums">({cat.percent}%)</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Filter & Search Toolbar (only shown when receipts exist) */}
+          {tripExpenses.length > 0 && (
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div
+                className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1"
+                role="group"
+                aria-label="Filter receipts by category"
+              >
+                {(['all', 'lodging', 'meals', 'transit', 'other'] as const).map((cat) => {
+                  const active = categoryFilter === cat;
+                  const label = cat === 'all' ? 'All' : CATEGORY_LABELS[cat];
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoryFilter(cat)}
+                      aria-pressed={active}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        active
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full sm:w-60">
+                <label htmlFor="receipt-search" className="sr-only">
+                  Search receipts
+                </label>
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  id="receipt-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search receipts..."
+                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Receipts List */}
+        {tripExpenses.length === 0 ? (
+          <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500">
+              <Receipt className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <h3 className="mt-3 font-display text-base font-semibold text-slate-900">
+              No shared receipts yet
+            </h3>
+            <p className="mt-1 max-w-sm text-sm text-slate-500">
+              Add your first lodging, meal, or transit receipt to calculate per-person balances and the minimum transfers needed to settle up.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenAddExpense}
+              disabled={friends.length === 0}
+              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Add First Expense</span>
+            </button>
+          </div>
+        ) : filteredExpenses.length === 0 ? (
+          <div className="px-6 py-10 text-center">
+            <p className="text-sm font-medium text-slate-700">No receipts match your filter.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('all');
+                setSearchQuery('');
+              }}
+              className="mt-2 text-sm font-medium text-blue-700 hover:text-blue-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+            >
+              Clear filters
+            </button>
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-100" data-testid="receipts-list">
+            {filteredExpenses.map((exp) => {
+              const Icon = CATEGORY_ICON_MAP[exp.category];
+              const payerName = friendMap.get(exp.paidById) ?? 'Unknown';
+              return (
+                <li
+                  key={exp.id}
+                  className="group flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-slate-50/70 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-start gap-3.5">
+                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-900">{exp.description}</p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
+                        <span>{CATEGORY_LABELS[exp.category]}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Paid by {payerName}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatParticipantSummary(exp)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{exp.date}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 sm:justify-end shrink-0">
+                    <div className="text-left sm:text-right">
+                      <p className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                        {formatMinorUnits(exp.amountMinor, currency)}
+                      </p>
+                      <p className="font-mono text-xs text-slate-500 tabular-nums">
+                        {formatPerShareSummary(exp)}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onEditExpense(exp)}
+                        aria-label={`Edit '${exp.description}'`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteExpense(exp.id)}
+                        aria-label={`Delete '${exp.description}'`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      {/* Recorded Settlements sub-section (only rendered when settlements exist) */}
+      {settlements.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-5 py-3.5">
+            <h3 className="font-display text-sm font-semibold text-slate-900">
+              Recorded Settlements ({settlements.length})
+            </h3>
+          </div>
+          <ul className="divide-y divide-slate-100" data-testid="settlements-history">
+            {settlements.map((s) => {
+              const payer = friendMap.get(s.paidById) ?? 'Unknown';
+              const recipient = friendMap.get(s.participantIds[0]) ?? 'Unknown';
+              return (
+                <li
+                  key={s.id}
+                  className="flex items-center justify-between gap-4 px-5 py-3 text-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-800">
+                      {payer} paid {recipient}
+                    </p>
+                    <p className="text-xs text-slate-500">Settled · {s.date}</p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                      {formatMinorUnits(s.amountMinor, currency)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteExpense(s.id)}
+                      aria-label={`Undo settlement '${payer} paid ${recipient}'`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
