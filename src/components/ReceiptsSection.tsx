@@ -25,6 +25,7 @@ import {
   computeExpenseShares,
   filterTripExpenses,
 } from '../utils/settlement';
+import { CategoryDonutChart } from './CategoryDonutChart';
 
 interface ReceiptsSectionProps {
   expenses: Expense[];
@@ -42,20 +43,6 @@ const CATEGORY_ICON_MAP: Record<ExpenseCategory, typeof BedDouble> = {
   meals: Utensils,
   transit: CarFront,
   other: Wallet,
-};
-
-const CATEGORY_BAR_COLORS: Record<ExpenseCategory, string> = {
-  lodging: 'bg-blue-700',
-  meals: 'bg-emerald-600',
-  transit: 'bg-amber-500',
-  other: 'bg-slate-400',
-};
-
-const CATEGORY_DOT_COLORS: Record<ExpenseCategory, string> = {
-  lodging: 'bg-blue-700',
-  meals: 'bg-emerald-600',
-  transit: 'bg-amber-500',
-  other: 'bg-slate-400',
 };
 
 export function ReceiptsSection({
@@ -189,41 +176,15 @@ export function ReceiptsSection({
             </div>
           </div>
 
-          {/* Stacked category bar (only shown when spend > 0) */}
+          {/* Category Donut Chart & Breakdown (only shown when spend > 0) */}
           {totalTripSpend > 0 && (
-            <div className="mt-4">
-              <div
-                className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100"
-                role="img"
-                aria-label="Trip spending breakdown by category"
-              >
-                {categoryBreakdown.map((cat) =>
-                  cat.totalMinor > 0 ? (
-                    <div
-                      key={cat.category}
-                      style={{ width: `${(cat.totalMinor / totalTripSpend) * 100}%` }}
-                      className={`${CATEGORY_BAR_COLORS[cat.category]} transition-all duration-200`}
-                      title={`${cat.label}: ${formatMinorUnits(cat.totalMinor, currency)} (${cat.percent}%)`}
-                    />
-                  ) : null,
-                )}
-              </div>
-              <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-slate-600">
-                {categoryBreakdown.map((cat) => (
-                  <div key={cat.category} className="flex items-center gap-1.5">
-                    <span
-                      className={`inline-block h-2 w-2 rounded-xs ${CATEGORY_DOT_COLORS[cat.category]}`}
-                      aria-hidden="true"
-                    />
-                    <span className="font-medium text-slate-700">{cat.label}</span>
-                    <span className="font-mono text-slate-500 tabular-nums">
-                      {formatMinorUnits(cat.totalMinor, currency)}
-                    </span>
-                    <span className="text-slate-400 tabular-nums">({cat.percent}%)</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <CategoryDonutChart
+              categoryBreakdown={categoryBreakdown}
+              totalSpendMinor={totalTripSpend}
+              currency={currency}
+              activeCategory={categoryFilter}
+              onSelectCategory={setCategoryFilter}
+            />
           )}
 
           {/* Filter & Search Toolbar (only shown when receipts exist) */}
