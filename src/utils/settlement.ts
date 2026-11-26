@@ -266,3 +266,37 @@ export function buildSettlementSummaryText(
 
   return lines.join('\n');
 }
+
+export function filterTripExpenses(
+  tripExpenses: Expense[],
+  friends: Friend[],
+  categoryFilter: 'all' | ExpenseCategory,
+  searchQuery: string,
+): Expense[] {
+  const friendMap = new Map<string, string>();
+  for (const f of friends) {
+    friendMap.set(f.id, f.name);
+  }
+
+  const query = searchQuery.trim().toLowerCase();
+  return tripExpenses.filter((exp) => {
+    if (exp.isSettlement) return false;
+    if (categoryFilter !== 'all' && exp.category !== categoryFilter) {
+      return false;
+    }
+    if (!query) return true;
+
+    const payerName = (friendMap.get(exp.paidById) ?? '').toLowerCase();
+    const catLabel = CATEGORY_LABELS[exp.category].toLowerCase();
+    const participantMatch = exp.participantIds.some((id) =>
+      (friendMap.get(id) ?? '').toLowerCase().includes(query),
+    );
+
+    return (
+      exp.description.toLowerCase().includes(query) ||
+      payerName.includes(query) ||
+      catLabel.includes(query) ||
+      participantMatch
+    );
+  });
+}

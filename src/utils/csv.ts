@@ -1,0 +1,81 @@
+import type { Expense, TripState } from '../types/trip';
+import { formatMinorUnitsInput } from './currency';
+import { CATEGORY_LABELS, computeExpenseShares } from './settlement';
+
+const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
+export function escapeCsvField(value: string, neutralizeFormula = true): string {
+  const safe =
+    neutralizeFormula && FORMULA_PREFIX_RE.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(safe) || safe !== safe.trim()) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+export function buildCsvFilename(tripName: string): string {
+  const slug = tripName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${slug || 'trip'}-expenses.csv`;
+}
+
+export function buildExpensesCsv(trip: TripState): string {
+  const friendMap = new Map<string, string>();
+  const friendOrderIds: string[] = [];
+  for (const f of trip.friends) {
+    friendMap.set(f.id, f.name);
+    friendOrderIds.push(f.id);
+  }
+
+  const headers = [
+    'Date',
+    'Type',
+    'Description',
+    'Category',
+    'Paid By',
+    'Currency',
+    'Amount',
+    'Split Mode',
+    'Participants',
+    ...trip.friends.map((f) => `${f.name} Share`),
+  ];
+
+  const sortedExpenses: Expense[] = [...trip.expenses].sort((a, b) =>
+    b.date.localeCompare(a.date),
+  );
+
+  const rows: string[] = [headers.map((h) => escapeCsvField(h)).join(',')];
+
+  for (const exp of sortedExpenses) {
+    const shares = computeExpenseShares(exp, friendOrderIds);
+    const payerName = friendMap.get(exp.paidById) ?? 'Unknown';
+    const participantNames = exp.participantIds
+      .map((id) => friendMap.get(id))
+      .filter((name): name is string => Boolean(name))
+      .join('; ');
+
+    const rowFields = [
+      escapeCsvField(exp.date),
+      escapeCsvField(exp.isSettlement ? 'Settlement' : 'Expense'),
+      escapeCsvField(exp.description),
+      escapeCsvField(exp.isSettlement ? 'Settlement' : CATEGORY_LABELS[exp.category]),
+      escapeCsvField(payerName),
+      escapeCsvField(trip.currency),
+      escapeCsvField(formatMinorUnitsInput(exp.amountMinor, trip.currency), false),
+      escapeCsvField(exp.splitMode === 'custom' ? 'Custom' : 'Equal'),
+      escapeCsvField(participantNames),
+      ...trip.friends.map((f) =>
+        escapeCsvField(
+          formatMinorUnitsInput(shares[f.id] ?? 0, trip.currency),
+          false,
+        ),
+      ),
+    ];
+
+    rows.push(rowFields.join(','));
+  }
+
+  return rows.join('\r\n');
+}

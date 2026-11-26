@@ -7,6 +7,7 @@ import {
   computeMinimumTransfers,
   computePersonBalances,
   computeTripSpendMinor,
+  filterTripExpenses,
 } from './settlement';
 import {
   formatMinorUnits,
@@ -159,4 +160,46 @@ test('category breakdown and currency utilities format USD and JPY accurately', 
   assert.equal(formatMinorUnits(4250, 'USD'), '$42.50');
   assert.equal(formatSignedMinorUnits(-4250, 'USD'), '-$42.50');
   assert.equal(formatMinorUnits(4500, 'JPY'), '¥4,500');
+});
+
+test('filterTripExpenses filters by category and search query across description, payer, and participants', () => {
+  const sampleExpenses: Expense[] = [
+    {
+      id: '1',
+      description: 'Hakone Ryokan Stay',
+      amountMinor: 54000,
+      category: 'lodging',
+      paidById: 'f1',
+      participantIds: ['f1', 'f2', 'f3', 'f4'],
+      splitMode: 'equal',
+      date: '2026-11-16',
+    },
+    {
+      id: '2',
+      description: 'Izakaya Dinner',
+      amountMinor: 16800,
+      category: 'meals',
+      paidById: 'f3',
+      participantIds: ['f1', 'f2', 'f3'],
+      splitMode: 'equal',
+      date: '2026-11-15',
+    },
+    {
+      id: '3',
+      description: 'Shinkansen Train',
+      amountMinor: 38400,
+      category: 'transit',
+      paidById: 'f2',
+      participantIds: ['f1', 'f2', 'f3', 'f4'],
+      splitMode: 'equal',
+      date: '2026-11-14',
+    },
+  ];
+
+  assert.equal(filterTripExpenses(sampleExpenses, friends, 'lodging', '').length, 1);
+  assert.equal(filterTripExpenses(sampleExpenses, friends, 'meals', '').length, 1);
+  assert.equal(filterTripExpenses(sampleExpenses, friends, 'all', 'shinkansen')[0]?.id, '3');
+  assert.equal(filterTripExpenses(sampleExpenses, friends, 'all', 'priya').length, 3);
+  assert.equal(filterTripExpenses(sampleExpenses, friends, 'meals', 'priya')[0]?.id, '2');
+  assert.equal(filterTripExpenses(sampleExpenses, friends, 'transit', 'ryokan').length, 0);
 });

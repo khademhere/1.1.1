@@ -7,6 +7,7 @@ import { TransfersPanel } from './components/TransfersPanel';
 import { TripHeader } from './components/TripHeader';
 import { createDemoTrip } from './data/demoTrip';
 import type { CurrencyCode, Expense, Transfer, TripState } from './types/trip';
+import { buildCsvFilename, buildExpensesCsv } from './utils/csv';
 import {
   buildSettlementSummaryText,
   computeCategoryBreakdown,
@@ -185,6 +186,19 @@ export default function App() {
     }));
   };
 
+  const handleExportCsv = () => {
+    const csv = buildExpensesCsv(trip);
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = buildCsvFilename(trip.tripName);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       <TopBar
@@ -216,6 +230,7 @@ export default function App() {
               onOpenAddExpense={handleOpenAddExpense}
               onEditExpense={handleEditExpense}
               onDeleteExpense={handleDeleteExpense}
+              onExportCsv={handleExportCsv}
             />
           </div>
 

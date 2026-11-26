@@ -1,6 +1,8 @@
 import {
   BedDouble,
   CarFront,
+  Check,
+  Download,
   Pencil,
   Plus,
   Receipt,
@@ -9,7 +11,7 @@ import {
   Utensils,
   Wallet,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   CategorySummary,
   CurrencyCode,
@@ -18,7 +20,11 @@ import type {
   Friend,
 } from '../types/trip';
 import { formatMinorUnits } from '../utils/currency';
-import { CATEGORY_LABELS, computeExpenseShares } from '../utils/settlement';
+import {
+  CATEGORY_LABELS,
+  computeExpenseShares,
+  filterTripExpenses,
+} from '../utils/settlement';
 
 interface ReceiptsSectionProps {
   expenses: Expense[];
@@ -28,6 +34,7 @@ interface ReceiptsSectionProps {
   onOpenAddExpense: () => void;
   onEditExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
+  onExportCsv: () => void;
 }
 
 const CATEGORY_ICON_MAP: Record<ExpenseCategory, typeof BedDouble> = {
@@ -59,9 +66,11 @@ export function ReceiptsSection({
   onOpenAddExpense,
   onEditExpense,
   onDeleteExpense,
+  onExportCsv,
 }: ReceiptsSectionProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [exported, setExported] = useState(false);
 
   const friendMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -89,24 +98,17 @@ export function ReceiptsSection({
     [expenses],
   );
 
-  const filteredExpenses = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return tripExpenses.filter((exp) => {
-      if (categoryFilter !== 'all' && exp.category !== categoryFilter) {
-        return false;
-      }
-      if (query) {
-        const payerName = (friendMap.get(exp.paidById) ?? '').toLowerCase();
-        const catLabel = CATEGORY_LABELS[exp.category].toLowerCase();
-        return (
-          exp.description.toLowerCase().includes(query) ||
-          payerName.includes(query) ||
-          catLabel.includes(query)
-        );
-      }
-      return true;
-    });
-  }, [tripExpenses, categoryFilter, searchQuery, friendMap]);
+  useEffect(() => {
+    if (tripExpenses.length === 0) {
+      setCategoryFilter('all');
+      setSearchQuery('');
+    }
+  }, [tripExpenses.length]);
+
+  const filteredExpenses = useMemo(
+    () => filterTripExpenses(tripExpenses, friends, categoryFilter, searchQuery),
+    [tripExpenses, friends, categoryFilter, searchQuery],
+  );
 
   const totalTripSpend = useMemo(
     () => tripExpenses.reduce((sum, e) => sum + e.amountMinor, 0),
@@ -151,15 +153,40 @@ export function ReceiptsSection({
                 Use Edit on any receipt to adjust participants, payer, or split.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onOpenAddExpense}
-              disabled={friends.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 self-start sm:self-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Plus className="h-4 w-4 text-blue-700" aria-hidden="true" />
-              <span>New Receipt</span>
-            </button>
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onExportCsv();
+                  setExported(true);
+                  setTimeout(() => setExported(false), 2000);
+                }}
+                disabled={expenses.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                {exported ? (
+                  <>
+                    <Check className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                    <span className="text-emerald-700">Exported</span>
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                    <span>Export CSV</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenAddExpense}
+                disabled={friends.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <Plus className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                <span>New Receipt</span>
+              </button>
+            </div>
           </div>
 
           {/* Stacked category bar (only shown when spend > 0) */}
