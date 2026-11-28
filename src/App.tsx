@@ -13,10 +13,46 @@ import {
   computeCategoryBreakdown,
   computeMinimumTransfers,
   computePersonBalances,
+  computeSpendingTrend,
   computeTripSpendMinor,
+  type DailySpendBaseline,
 } from './utils/settlement';
 
 const STORAGE_KEY = 'wayfare-split:trip-v1';
+const DAILY_SNAPSHOT_KEY = 'wayfare-split:daily-snapshot-v1';
+
+interface StoredDailySnapshot {
+  currentDate: string;
+  currentTotalMinor: number;
+  previousBaseline: DailySpendBaseline | null;
+}
+
+function getLocalDateString(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function loadPreviousDayBaseline(todayStr: string): DailySpendBaseline | null {
+  try {
+    const raw = window.localStorage.getItem(DAILY_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredDailySnapshot;
+    if (!parsed || typeof parsed.currentDate !== 'string') return null;
+
+    if (parsed.currentDate < todayStr) {
+      return {
+        date: parsed.currentDate,
+        totalMinor: parsed.currentTotalMinor,
+      };
+    }
+    return parsed.previousBaseline ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function loadInitialTrip(): TripState {
   try {
@@ -42,6 +78,10 @@ export default function App() {
   const [trip, setTrip] = useState<TripState>(loadInitialTrip);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const todayStr = getLocalDateString();
+  const [previousBaseline] = useState<DailySpendBaseline | null>(() =>
+    loadPreviousDayBaseline(todayStr),
+  );
 
   useEffect(() => {
     try {
@@ -51,6 +91,29 @@ export default function App() {
     }
   }, [trip]);
 
+  const totalSpendMinor = useMemo(
+    () => computeTripSpendMinor(trip.expenses),
+    [trip.expenses],
+  );
+
+  useEffect(() => {
+    try {
+      const snapshot: StoredDailySnapshot = {
+        currentDate: todayStr,
+        currentTotalMinor: totalSpendMinor,
+        previousBaseline,
+      };
+      window.localStorage.setItem(DAILY_SNAPSHOT_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [todayStr, totalSpendMinor, previousBaseline]);
+
+  const spendingTrend = useMemo(
+    () => computeSpendingTrend(trip.expenses, todayStr, previousBaseline),
+    [trip.expenses, todayStr, previousBaseline],
+  );
+
   const balances = useMemo(
     () => computePersonBalances(trip.friends, trip.expenses),
     [trip.friends, trip.expenses],
@@ -59,11 +122,6 @@ export default function App() {
   const transfers = useMemo(
     () => computeMinimumTransfers(balances),
     [balances],
-  );
-
-  const totalSpendMinor = useMemo(
-    () => computeTripSpendMinor(trip.expenses),
-    [trip.expenses],
   );
 
   const categoryBreakdown = useMemo(
@@ -213,6 +271,7 @@ export default function App() {
           friendCount={trip.friends.length}
           receiptCount={tripReceiptCount}
           totalSpendMinor={totalSpendMinor}
+          spendingTrend={spendingTrend}
           transferCount={transfers.length}
           onUpdateTripName={handleUpdateTripName}
           onChangeCurrency={handleChangeCurrency}

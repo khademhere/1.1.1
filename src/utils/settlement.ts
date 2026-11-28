@@ -300,3 +300,72 @@ export function filterTripExpenses(
     );
   });
 }
+
+export interface SpendingTrend {
+  deltaMinor: number;
+  previousTotalMinor: number;
+  percentChange: number | null;
+  direction: 'up' | 'down' | 'flat';
+  comparisonLabel: string;
+}
+
+export interface DailySpendBaseline {
+  date: string; // YYYY-MM-DD
+  totalMinor: number;
+}
+
+/**
+ * Computes how much total trip spend has increased or decreased compared to the previous day.
+ * Uses a persisted prior-day baseline when available (capturing both increases and decreases),
+ * and falls back to comparing the latest active expense day against cumulative spend prior to it.
+ */
+export function computeSpendingTrend(
+  expenses: Expense[],
+  todayDateStr: string,
+  previousBaseline?: DailySpendBaseline | null,
+): SpendingTrend {
+  const tripExpenses = expenses.filter((e) => !e.isSettlement);
+  const currentTotalMinor = tripExpenses.reduce((sum, e) => sum + e.amountMinor, 0);
+
+  let previousTotalMinor = 0;
+  let comparisonLabel = 'since previous day';
+
+  if (previousBaseline && previousBaseline.date < todayDateStr) {
+    previousTotalMinor = previousBaseline.totalMinor;
+    comparisonLabel = 'since previous day';
+  } else if (tripExpenses.length === 0) {
+    return {
+      deltaMinor: 0,
+      previousTotalMinor: 0,
+      percentChange: null,
+      direction: 'flat',
+      comparisonLabel: 'since previous day',
+    };
+  } else {
+    const latestDate = tripExpenses.reduce(
+      (max, e) => (e.date > max ? e.date : max),
+      tripExpenses[0].date,
+    );
+    previousTotalMinor = tripExpenses
+      .filter((e) => e.date < latestDate)
+      .reduce((sum, e) => sum + e.amountMinor, 0);
+    comparisonLabel = latestDate === todayDateStr ? 'since previous day' : 'vs prior day';
+  }
+
+  const deltaMinor = currentTotalMinor - previousTotalMinor;
+  const direction: SpendingTrend['direction'] =
+    deltaMinor > 0 ? 'up' : deltaMinor < 0 ? 'down' : 'flat';
+  const percentChange =
+    previousTotalMinor > 0
+      ? Number(((deltaMinor / previousTotalMinor) * 100).toFixed(1))
+      : null;
+
+  return {
+    deltaMinor,
+    previousTotalMinor,
+    percentChange,
+    direction,
+    comparisonLabel,
+  };
+}
+

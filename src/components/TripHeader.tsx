@@ -1,7 +1,20 @@
-import { Check, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Minus,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
 import { useState } from 'react';
 import type { CurrencyCode } from '../types/trip';
-import { CURRENCIES, formatMinorUnits } from '../utils/currency';
+import {
+  CURRENCIES,
+  formatMinorUnits,
+  formatSignedMinorUnits,
+} from '../utils/currency';
+import type { SpendingTrend } from '../utils/settlement';
 
 interface TripHeaderProps {
   tripName: string;
@@ -9,6 +22,7 @@ interface TripHeaderProps {
   friendCount: number;
   receiptCount: number;
   totalSpendMinor: number;
+  spendingTrend: SpendingTrend;
   transferCount: number;
   onUpdateTripName: (name: string) => void;
   onChangeCurrency: (currency: CurrencyCode) => void;
@@ -22,6 +36,7 @@ export function TripHeader({
   friendCount,
   receiptCount,
   totalSpendMinor,
+  spendingTrend,
   transferCount,
   onUpdateTripName,
   onChangeCurrency,
@@ -146,6 +161,38 @@ export function TripHeader({
           >
             {formatMinorUnits(totalSpendMinor, currency)}
           </p>
+          <div
+            data-testid="spending-trend"
+            className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs"
+          >
+            {spendingTrend.direction === 'up' ? (
+              <span className="inline-flex items-center gap-1 font-mono font-medium text-amber-700 tabular-nums">
+                <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {formatSignedMinorUnits(spendingTrend.deltaMinor, currency)}
+                  {spendingTrend.percentChange !== null
+                    ? ` (+${spendingTrend.percentChange}%)`
+                    : ''}
+                </span>
+              </span>
+            ) : spendingTrend.direction === 'down' ? (
+              <span className="inline-flex items-center gap-1 font-mono font-medium text-emerald-700 tabular-nums">
+                <TrendingDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {formatSignedMinorUnits(spendingTrend.deltaMinor, currency)}
+                  {spendingTrend.percentChange !== null
+                    ? ` (${spendingTrend.percentChange}%)`
+                    : ''}
+                </span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 font-mono font-medium text-slate-500 tabular-nums">
+                <Minus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{formatMinorUnits(0, currency)}</span>
+              </span>
+            )}
+            <span className="text-slate-500">{spendingTrend.comparisonLabel}</span>
+          </div>
         </div>
 
         <div className="bg-white p-4 sm:px-5">

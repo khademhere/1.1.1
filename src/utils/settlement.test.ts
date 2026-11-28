@@ -6,6 +6,7 @@ import {
   computeExpenseShares,
   computeMinimumTransfers,
   computePersonBalances,
+  computeSpendingTrend,
   computeTripSpendMinor,
   filterTripExpenses,
 } from './settlement';
@@ -202,4 +203,51 @@ test('filterTripExpenses filters by category and search query across description
   assert.equal(filterTripExpenses(sampleExpenses, friends, 'all', 'priya').length, 3);
   assert.equal(filterTripExpenses(sampleExpenses, friends, 'meals', 'priya')[0]?.id, '2');
   assert.equal(filterTripExpenses(sampleExpenses, friends, 'transit', 'ryokan').length, 0);
+});
+
+test('computeSpendingTrend computes day-over-day increases, baseline decreases, and empty states', () => {
+  const expenses: Expense[] = [
+    {
+      id: '1',
+      description: 'Hotel',
+      amountMinor: 188700,
+      category: 'lodging',
+      paidById: 'f1',
+      participantIds: ['f1', 'f2'],
+      splitMode: 'equal',
+      date: '2026-11-16',
+    },
+    {
+      id: '2',
+      description: 'Ropeway',
+      amountMinor: 11200,
+      category: 'transit',
+      paidById: 'f2',
+      participantIds: ['f1', 'f2'],
+      splitMode: 'equal',
+      date: '2026-11-17',
+    },
+  ];
+
+  // Fallback on historical sample trip: latest day 2026-11-17 added $112.00 over $1,887.00
+  const upTrend = computeSpendingTrend(expenses, '2026-11-28');
+  assert.equal(upTrend.deltaMinor, 11200);
+  assert.equal(upTrend.direction, 'up');
+  assert.equal(upTrend.percentChange, 5.9);
+
+  // Persisted previous-day baseline higher than current spend produces a decrease
+  const downTrend = computeSpendingTrend(expenses, '2026-11-28', {
+    date: '2026-11-27',
+    totalMinor: 220000,
+  });
+  assert.equal(downTrend.deltaMinor, -20100);
+  assert.equal(downTrend.direction, 'down');
+  assert.equal(downTrend.percentChange, -9.1);
+  assert.equal(downTrend.comparisonLabel, 'since previous day');
+
+  // Empty trip without baseline is flat
+  const flatTrend = computeSpendingTrend([], '2026-11-28');
+  assert.equal(flatTrend.deltaMinor, 0);
+  assert.equal(flatTrend.direction, 'flat');
+  assert.equal(flatTrend.percentChange, null);
 });
