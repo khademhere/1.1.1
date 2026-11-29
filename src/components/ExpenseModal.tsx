@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {
   CurrencyCode,
@@ -8,12 +8,20 @@ import type {
   SplitMode,
 } from '../types/trip';
 import {
+  CURRENCIES,
   formatMinorUnits,
   formatMinorUnitsInput,
   getCurrencyConfig,
   parseAmountToMinorUnits,
   parseNonNegativeMinorUnits,
 } from '../utils/currency';
+import {
+  convertAmountToBaseMinor,
+  fetchSuggestedExchangeRate,
+  formatExchangeRate,
+  parseExchangeRate,
+  type ExchangeRateSuggestion,
+} from '../utils/exchangeRate';
 import { CATEGORY_LABELS, CATEGORY_ORDER } from '../utils/settlement';
 
 interface ExpenseModalProps {
@@ -33,10 +41,18 @@ export function ExpenseModal({
   onClose,
   onSave,
 }: ExpenseModalProps) {
-  const currencyConfig = getCurrencyConfig(currency);
+  const baseCurrencyConfig = getCurrencyConfig(currency);
 
   const [description, setDescription] = useState('');
+  const [receiptCurrency, setReceiptCurrency] = useState<CurrencyCode>(currency);
   const [amountInput, setAmountInput] = useState('');
+  const [rateInput, setRateInput] = useState('');
+  const [suggestedRate, setSuggestedRate] = useState<ExchangeRateSuggestion | null>(null);
+  const [rateLoading, setRateLoading] = useState(false);
+  const [rateError, setRateError] = useState<string | null>(null);
+  const [rateRefreshTick, setRateRefreshTick] = useState(0);
+  const [preserveEditRate, setPreserveEditRate] = useState(false);
+
   const [category, setCategory] = useState<ExpenseCategory>('meals');
   const [paidById, setPaidById] = useState('');
   const [date, setDate] = useState('');
@@ -45,12 +61,37 @@ export function ExpenseModal({
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
+  const receiptCurrencyConfig = getCurrencyConfig(receiptCurrency);
+  const isForeignCurrency = receiptCurrency !== currency;
+
   useEffect(() => {
     if (!isOpen) return;
 
     if (editingExpense) {
       setDescription(editingExpense.description);
-      setAmountInput(formatMinorUnitsInput(editingExpense.amountMinor, currency));
+      const hasOriginalForeign =
+        editingExpense.originalCurrency &&
+        editingExpense.originalCurrency !== currency &&
+        editingExpense.originalAmountMinor !== undefined &&
+        editingExpense.exchangeRate !== undefined;
+
+      if (hasOriginalForeign && editingExpense.originalCurrency && editingExpense.originalAmountMinor !== undefined) {
+        setReceiptCurrency(editingExpense.originalCurrency);
+        setAmountInput(
+          formatMinorUnitsInput(
+            editingExpense.originalAmountMinor,
+            editingExpense.originalCurrency,
+          ),
+        );
+        setRateInput(formatExchangeRate(editingExpense.exchangeRate ?? 1));
+        setPreserveEditRate(true);
+      } else {
+        setReceiptCurrency(currency);
+        setAmountInput(formatMinorUnitsInput(editingExpense.amountMinor, currency));
+        setRateInput('');
+        setPreserveEditRate(false);
+      }
+
       setCategory(editingExpense.category);
       setPaidById(editingExpense.paidById);
       setDate(editingExpense.date);
@@ -60,13 +101,21 @@ export function ExpenseModal({
       const initialCustom: Record<string, string> = {};
       for (const f of friends) {
         const val = editingExpense.customSharesMinor?.[f.id];
-        initialCustom[f.id] = val !== undefined ? formatMinorUnitsInput(val, currency) : '0.00';
+        initialCustom[f.id] =
+          val !== undefined
+            ? formatMinorUnitsInput(val, currency)
+            : baseCurrencyConfig.decimals === 0
+              ? '0'
+              : '0.00';
       }
       setCustomInputs(initialCustom);
     } else {
       const today = new Date().toISOString().slice(0, 10);
       setDescription('');
+      setReceiptCurrency(currency);
       setAmountInput('');
+      setRateInput('');
+      setPreserveEditRate(false);
       setCategory('meals');
       setPaidById(friends[0]?.id ?? '');
       setDate(today);
@@ -74,12 +123,50 @@ export function ExpenseModal({
       setSplitMode('equal');
       const blankCustom: Record<string, string> = {};
       for (const f of friends) {
-        blankCustom[f.id] = currencyConfig.decimals === 0 ? '0' : '0.00';
+        blankCustom[f.id] = baseCurrencyConfig.decimals === 0 ? '0' : '0.00';
       }
       setCustomInputs(blankCustom);
     }
+    setSuggestedRate(null);
+    setRateError(null);
     setError(null);
-  }, [isOpen, editingExpense, friends, currency, currencyConfig.decimals]);
+  }, [isOpen, editingExpense, friends, currency, baseCurrencyConfig.decimals]);
+
+  // Fetch live exchange rate suggestion whenever a foreign currency is chosen
+  useEffect(() => {
+    if (!isOpen || receiptCurrency === currency) {
+      setRateLoading(false);
+      setRateError(null);
+      setSuggestedRate(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setRateLoading(true);
+    setRateError(null);
+
+    fetchSuggestedExchangeRate(receiptCurrency, currency, {
+      signal: controller.signal,
+    })
+      .then((suggestion) => {
+        setSuggestedRate(suggestion);
+        if (!preserveEditRate || rateRefreshTick > 0) {
+          setRateInput(formatExchangeRate(suggestion.rate));
+        }
+        setRateLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setRateLoading(false);
+        setRateError(
+          err instanceof Error
+            ? `${err.message} You can still enter a rate manually.`
+            : 'Could not fetch live exchange rate. Enter a rate manually.',
+        );
+      });
+
+    return () => controller.abort();
+  }, [isOpen, receiptCurrency, currency, rateRefreshTick, preserveEditRate]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -92,10 +179,23 @@ export function ExpenseModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  const parsedTotalMinor = useMemo(
-    () => parseAmountToMinorUnits(amountInput, currency),
-    [amountInput, currency],
+  const parsedExchangeRate = useMemo(
+    () => (isForeignCurrency ? parseExchangeRate(rateInput) : 1),
+    [isForeignCurrency, rateInput],
   );
+
+  const parsedTotalMinor = useMemo(() => {
+    if (!isForeignCurrency) {
+      return parseAmountToMinorUnits(amountInput, currency);
+    }
+    if (!parsedExchangeRate) return null;
+    return convertAmountToBaseMinor(
+      amountInput,
+      receiptCurrency,
+      currency,
+      parsedExchangeRate,
+    );
+  }, [isForeignCurrency, amountInput, currency, receiptCurrency, parsedExchangeRate]);
 
   const perPersonPreview = useMemo(() => {
     if (!parsedTotalMinor || participantIds.length === 0) return null;
@@ -121,6 +221,17 @@ export function ExpenseModal({
     if (error) setError(null);
   };
 
+  const handleReceiptCurrencyChange = (nextCurrency: CurrencyCode) => {
+    setPreserveEditRate(false);
+    setReceiptCurrency(nextCurrency);
+    if (nextCurrency === currency) {
+      setRateInput('');
+      setRateError(null);
+      setSuggestedRate(null);
+    }
+    if (error) setError(null);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedDesc = description.trim();
@@ -128,11 +239,24 @@ export function ExpenseModal({
       setError('Please enter a receipt description.');
       return;
     }
-    const amountMinor = parseAmountToMinorUnits(amountInput, currency);
-    if (!amountMinor) {
+
+    const foreignAmountMinor = parseAmountToMinorUnits(amountInput, receiptCurrency);
+    if (!foreignAmountMinor) {
       setError('Please enter an amount greater than 0.');
       return;
     }
+
+    if (isForeignCurrency && !parsedExchangeRate) {
+      setError(`Please enter a valid exchange rate from ${receiptCurrency} to ${currency}.`);
+      return;
+    }
+
+    const amountMinor = parsedTotalMinor;
+    if (!amountMinor) {
+      setError('Converted amount must be greater than 0.');
+      return;
+    }
+
     if (!paidById || !friends.some((f) => f.id === paidById)) {
       setError('Please select who paid for this receipt.');
       return;
@@ -173,6 +297,10 @@ export function ExpenseModal({
         splitMode,
         customSharesMinor,
         date: date || new Date().toISOString().slice(0, 10),
+        originalCurrency: isForeignCurrency ? receiptCurrency : undefined,
+        originalAmountMinor: isForeignCurrency ? foreignAmountMinor : undefined,
+        exchangeRate:
+          isForeignCurrency && parsedExchangeRate ? parsedExchangeRate : undefined,
       },
       editingExpense?.id,
     );
@@ -190,7 +318,7 @@ export function ExpenseModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="expense-modal-title"
-        className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl"
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <h2 id="expense-modal-title" className="font-display text-lg font-semibold text-slate-900">
@@ -227,15 +355,15 @@ export function ExpenseModal({
             />
           </div>
 
-          {/* Amount & Date */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
+          {/* Amount, Receipt Currency & Date */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-5">
               <label htmlFor="expense-amount" className="block text-xs font-medium text-slate-700">
-                Total amount ({currency})
+                Total amount ({receiptCurrency})
               </label>
               <div className="relative mt-1">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-slate-500">
-                  {currencyConfig.symbol}
+                  {receiptCurrencyConfig.symbol}
                 </span>
                 <input
                   id="expense-amount"
@@ -246,13 +374,33 @@ export function ExpenseModal({
                     setAmountInput(e.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder={currencyConfig.decimals === 0 ? '4500' : '45.00'}
+                  placeholder={receiptCurrencyConfig.decimals === 0 ? '4500' : '45.00'}
                   className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               </div>
             </div>
 
-            <div>
+            <div className="sm:col-span-3">
+              <label htmlFor="expense-currency" className="block text-xs font-medium text-slate-700">
+                Receipt currency
+              </label>
+              <select
+                id="expense-currency"
+                value={receiptCurrency}
+                onChange={(e) =>
+                  handleReceiptCurrencyChange(e.target.value as CurrencyCode)
+                }
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              >
+                {Object.values(CURRENCIES).map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-4">
               <label htmlFor="expense-date" className="block text-xs font-medium text-slate-700">
                 Date
               </label>
@@ -265,6 +413,102 @@ export function ExpenseModal({
               />
             </div>
           </div>
+
+          {/* Foreign Currency Conversion Helper */}
+          {isForeignCurrency && (
+            <div
+              data-testid="currency-conversion-helper"
+              className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-slate-800">
+                  Convert {receiptCurrency} to trip currency ({currency})
+                </span>
+                {rateLoading ? (
+                  <span className="text-slate-500">Fetching live rate...</span>
+                ) : suggestedRate ? (
+                  <span className="text-slate-500 tabular-nums">
+                    Suggested: 1 {receiptCurrency} ={' '}
+                    <span className="font-mono font-medium text-slate-700">
+                      {formatExchangeRate(suggestedRate.rate)}
+                    </span>{' '}
+                    {currency} ({suggestedRate.date})
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="expense-exchange-rate"
+                    className="text-xs text-slate-600 whitespace-nowrap"
+                  >
+                    1 {receiptCurrency} =
+                  </label>
+                  <input
+                    id="expense-exchange-rate"
+                    type="text"
+                    inputMode="decimal"
+                    value={rateInput}
+                    onChange={(e) => {
+                      setRateInput(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="0.0000"
+                    className="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                  <span className="text-xs font-medium text-slate-700">{currency}</span>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreserveEditRate(false);
+                      setRateRefreshTick((n) => n + 1);
+                    }}
+                    disabled={rateLoading}
+                    aria-label="Refresh suggested exchange rate"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${rateLoading ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {suggestedRate &&
+                    rateInput !== formatExchangeRate(suggestedRate.rate) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRateInput(formatExchangeRate(suggestedRate.rate))
+                        }
+                        className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap"
+                      >
+                        Use suggested
+                      </button>
+                    )}
+                </div>
+
+                <div className="text-xs text-slate-700 tabular-nums">
+                  Converted:{' '}
+                  <span
+                    data-testid="converted-amount-preview"
+                    className="font-mono font-semibold text-slate-900"
+                  >
+                    {parsedTotalMinor !== null
+                      ? formatMinorUnits(parsedTotalMinor, currency)
+                      : '—'}
+                  </span>
+                </div>
+              </div>
+
+              {rateError && (
+                <p role="alert" className="text-xs font-medium text-red-700">
+                  {rateError}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Category & Paid By */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -371,7 +615,7 @@ export function ExpenseModal({
               </div>
             </div>
 
-            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 max-h-48 overflow-y-auto pr-1">
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 max-h-44 overflow-y-auto pr-1">
               {friends.map((friend) => {
                 const checked = participantIds.includes(friend.id);
                 return (
@@ -424,7 +668,7 @@ export function ExpenseModal({
 
             {splitMode === 'custom' && parsedTotalMinor !== null && customSumMinor !== null && (
               <p className="mt-2 text-xs text-slate-600 tabular-nums">
-                Custom sum:{' '}
+                Custom sum ({currency}):{' '}
                 <span
                   className={`font-mono font-semibold ${
                     customSumMinor === parsedTotalMinor ? 'text-emerald-700' : 'text-amber-700'

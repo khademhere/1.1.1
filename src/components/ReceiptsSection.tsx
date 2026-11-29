@@ -295,6 +295,21 @@ export function ReceiptsSection({
                         <span>Paid by {payerName}</span>
                         <span aria-hidden="true">·</span>
                         <span>{formatParticipantSummary(exp)}</span>
+                        {exp.originalCurrency &&
+                          exp.originalAmountMinor !== undefined &&
+                          exp.originalCurrency !== currency && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono tabular-nums">
+                                Orig{' '}
+                                {formatMinorUnits(
+                                  exp.originalAmountMinor,
+                                  exp.originalCurrency,
+                                )}{' '}
+                                {exp.originalCurrency}
+                              </span>
+                            </>
+                          )}
                         <span aria-hidden="true">·</span>
                         <span>{exp.date}</span>
                       </div>

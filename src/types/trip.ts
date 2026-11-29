@@ -27,6 +27,9 @@ export interface Expense {
   customSharesMinor?: Record<string, number>;
   date: string; // YYYY-MM-DD
   isSettlement?: boolean;
+  originalCurrency?: CurrencyCode;
+  originalAmountMinor?: number;
+  exchangeRate?: number;
 }
 
 export interface TripState {
