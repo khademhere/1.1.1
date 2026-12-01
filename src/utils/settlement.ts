@@ -1,7 +1,4 @@
 import type {
-  BudgetStatus,
-  CategoryBudgetProgress,
-  CategoryBudgets,
   CategorySummary,
   Expense,
   ExpenseCategory,
@@ -232,70 +229,6 @@ export function computeCategoryBreakdown(expenses: Expense[]): CategorySummary[]
       totalMinor: catTotal,
       count: items.length,
       percent: total > 0 ? Math.round((catTotal / total) * 100) : 0,
-    };
-  });
-}
-
-export const NEAR_BUDGET_THRESHOLD = 0.8;
-
-/**
- * Computes spend vs. configured maximum budget for each expense category.
- * Marks categories at >= 80% (up to 100%) as 'near' and > 100% as 'over'.
- */
-export function computeCategoryBudgetProgress(
-  expenses: Expense[],
-  categoryBudgets?: CategoryBudgets,
-): CategoryBudgetProgress[] {
-  const tripExpenses = expenses.filter((e) => !e.isSettlement);
-
-  return CATEGORY_ORDER.map((category) => {
-    const spentMinor = tripExpenses
-      .filter((e) => e.category === category)
-      .reduce((sum, e) => sum + e.amountMinor, 0);
-
-    const rawLimit = categoryBudgets?.[category];
-    const limitMinor =
-      typeof rawLimit === 'number' && Number.isFinite(rawLimit) && rawLimit > 0
-        ? Math.round(rawLimit)
-        : null;
-
-    if (limitMinor === null) {
-      return {
-        category,
-        label: CATEGORY_LABELS[category],
-        spentMinor,
-        limitMinor: null,
-        remainingMinor: null,
-        overByMinor: 0,
-        usagePercent: 0,
-        fillPercent: 0,
-        status: 'unset',
-      };
-    }
-
-    const usagePercent = Math.round((spentMinor / limitMinor) * 100);
-    const fillPercent = Math.min(
-      100,
-      Math.max(0, Number(((spentMinor / limitMinor) * 100).toFixed(1))),
-    );
-
-    let status: BudgetStatus = 'ok';
-    if (spentMinor > limitMinor) {
-      status = 'over';
-    } else if (spentMinor * 10 >= limitMinor * (NEAR_BUDGET_THRESHOLD * 10)) {
-      status = 'near';
-    }
-
-    return {
-      category,
-      label: CATEGORY_LABELS[category],
-      spentMinor,
-      limitMinor,
-      remainingMinor: Math.max(0, limitMinor - spentMinor),
-      overByMinor: Math.max(0, spentMinor - limitMinor),
-      usagePercent,
-      fillPercent,
-      status,
     };
   });
 }

@@ -72,12 +72,6 @@ export function createDemoTrip(): TripState {
         date: '2026-11-17',
       },
     ],
-    categoryBudgets: {
-      lodging: 140000, // $1,400.00 (at 90% -> near limit)
-      meals: 22000,    // $220.00 (at 110% -> over limit)
-      transit: 70000,  // $700.00 (at 71% -> on track)
-      other: 15000,    // $150.00 (at 0% -> on track)
-    },
   };
 }
 

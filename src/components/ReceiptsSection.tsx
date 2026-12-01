@@ -1,5 +1,6 @@
 import {
   BedDouble,
+  Camera,
   CarFront,
   Check,
   Download,
@@ -33,6 +34,7 @@ interface ReceiptsSectionProps {
   currency: CurrencyCode;
   categoryBreakdown: CategorySummary[];
   onOpenAddExpense: () => void;
+  onOpenScanExpense: () => void;
   onEditExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
   onExportCsv: () => void;
@@ -51,6 +53,7 @@ export function ReceiptsSection({
   currency,
   categoryBreakdown,
   onOpenAddExpense,
+  onOpenScanExpense,
   onEditExpense,
   onDeleteExpense,
   onExportCsv,
@@ -140,7 +143,7 @@ export function ReceiptsSection({
                 Use Edit on any receipt to adjust participants, payer, or split.
               </p>
             </div>
-            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -162,6 +165,16 @@ export function ReceiptsSection({
                     <span>Export CSV</span>
                   </>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenScanExpense}
+                disabled={friends.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <Camera className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                <span>Scan Receipt</span>
               </button>
 
               <button

@@ -1,0 +1,212 @@
+import type { CurrencyCode, ExpenseCategory } from '../types/trip.ts';
+import { CURRENCIES, getCurrencyConfig } from './currency.ts';
+
+export const ALLOWED_RECEIPT_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+
+export type AllowedReceiptMimeType = (typeof ALLOWED_RECEIPT_MIME_TYPES)[number];
+
+export const MAX_RECEIPT_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
+
+export interface ScannedReceiptData {
+  merchant: string | null;
+  totalAmount: number | null;
+  currency: CurrencyCode | null;
+  date: string | null;
+  category: ExpenseCategory | null;
+}
+
+export type ScanRequestValidationResult =
+  | {
+      ok: true;
+      imageBase64: string;
+      mimeType: AllowedReceiptMimeType;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+    };
+
+export function isAllowedReceiptMimeType(
+  mimeType: string,
+): mimeType is AllowedReceiptMimeType {
+  return (ALLOWED_RECEIPT_MIME_TYPES as readonly string[]).includes(mimeType);
+}
+
+export function validateScanReceiptPayload(
+  payload: unknown,
+): ScanRequestValidationResult {
+  if (!payload || typeof payload !== 'object') {
+    return { ok: false, status: 400, error: 'Request body must be a JSON object.' };
+  }
+
+  const record = payload as Record<string, unknown>;
+  const rawMime = typeof record.mimeType === 'string' ? record.mimeType.trim().toLowerCase() : '';
+  if (!isAllowedReceiptMimeType(rawMime)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Unsupported image format. Please capture or upload a JPEG, PNG, or WebP photo.',
+    };
+  }
+
+  const rawData = typeof record.imageBase64 === 'string' ? record.imageBase64.trim() : '';
+  if (!rawData) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Receipt image data is required.',
+    };
+  }
+
+  const base64Body = rawData.startsWith('data:')
+    ? rawData.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '')
+    : rawData.replace(/\s+/g, '');
+
+  if (!base64Body || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64Body)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Invalid base64 receipt image encoding.',
+    };
+  }
+
+  const paddingBytes = base64Body.endsWith('==') ? 2 : base64Body.endsWith('=') ? 1 : 0;
+  const decodedBytes = Math.floor((base64Body.length * 3) / 4) - paddingBytes;
+  if (decodedBytes <= 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Receipt image is empty.',
+    };
+  }
+  if (decodedBytes > MAX_RECEIPT_IMAGE_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      error: 'Receipt image exceeds the 8 MB limit. Please capture a smaller photo.',
+    };
+  }
+
+  return {
+    ok: true,
+    imageBase64: base64Body,
+    mimeType: rawMime,
+  };
+}
+
+export function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [yearStr, monthStr, dayStr] = value.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+}
+
+export function normalizeCurrencyCode(raw: unknown): CurrencyCode | null {
+  if (typeof raw !== 'string') return null;
+  const code = raw.trim().toUpperCase();
+  if (Object.prototype.hasOwnProperty.call(CURRENCIES, code)) {
+    return code as CurrencyCode;
+  }
+  return null;
+}
+
+export function normalizeExpenseCategory(raw: unknown): ExpenseCategory | null {
+  if (typeof raw !== 'string') return null;
+  const cat = raw.trim().toLowerCase();
+  if (cat === 'lodging' || cat === 'meals' || cat === 'transit' || cat === 'other') {
+    return cat;
+  }
+  return null;
+}
+
+function parsePositiveAmount(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? Number(raw.toFixed(2)) : null;
+  }
+  if (typeof raw === 'string') {
+    const cleaned = raw.replace(/[^0-9.-]/g, '').trim();
+    if (!cleaned) return null;
+    const num = Number(cleaned);
+    return Number.isFinite(num) && num > 0 ? Number(num.toFixed(2)) : null;
+  }
+  return null;
+}
+
+export function parseScannedReceiptJson(rawText: string): ScannedReceiptData | null {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  if (!cleaned) return null;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+
+  const obj = parsed as Record<string, unknown>;
+
+  const rawMerchant =
+    typeof obj.merchant === 'string'
+      ? obj.merchant.replace(/\s+/g, ' ').trim().slice(0, 80)
+      : '';
+  const merchant = rawMerchant.length > 0 ? rawMerchant : null;
+
+  const totalAmount = parsePositiveAmount(obj.totalAmount);
+  const currency = normalizeCurrencyCode(obj.currency);
+
+  const rawDate = typeof obj.date === 'string' ? obj.date.trim() : '';
+  const date = isValidIsoDate(rawDate) ? rawDate : null;
+
+  const category = normalizeExpenseCategory(obj.category);
+
+  if (!merchant && totalAmount === null && !date) {
+    return null;
+  }
+
+  return {
+    merchant,
+    totalAmount,
+    currency,
+    date,
+    category,
+  };
+}
+
+export function formatExtractedAmountInput(
+  totalAmount: number,
+  currency: CurrencyCode,
+): string {
+  const { decimals } = getCurrencyConfig(currency);
+  if (decimals === 0) {
+    return String(Math.round(totalAmount));
+  }
+  return totalAmount.toFixed(2);
+}

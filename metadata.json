@@ -1,6 +1,6 @@
 {
   "name": "Wayfare Split",
   "description": "Group trip split-expense calculator for shared lodging, meals, and transit receipts with live per-person balances and minimum settlement transfers.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

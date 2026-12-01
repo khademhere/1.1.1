@@ -77,6 +77,7 @@ function loadInitialTrip(): TripState {
 export default function App() {
   const [trip, setTrip] = useState<TripState>(loadInitialTrip);
   const [modalOpen, setModalOpen] = useState(false);
+  const [autoStartCamera, setAutoStartCamera] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const todayStr = getLocalDateString();
   const [previousBaseline] = useState<DailySpendBaseline | null>(() =>
@@ -141,11 +142,19 @@ export default function App() {
 
   const handleOpenAddExpense = () => {
     setEditingExpense(null);
+    setAutoStartCamera(false);
+    setModalOpen(true);
+  };
+
+  const handleOpenScanExpense = () => {
+    setEditingExpense(null);
+    setAutoStartCamera(true);
     setModalOpen(true);
   };
 
   const handleEditExpense = (expense: Expense) => {
     setEditingExpense(expense);
+    setAutoStartCamera(false);
     setModalOpen(true);
   };
 
@@ -287,6 +296,7 @@ export default function App() {
               currency={trip.currency}
               categoryBreakdown={categoryBreakdown}
               onOpenAddExpense={handleOpenAddExpense}
+              onOpenScanExpense={handleOpenScanExpense}
               onEditExpense={handleEditExpense}
               onDeleteExpense={handleDeleteExpense}
               onExportCsv={handleExportCsv}
@@ -317,8 +327,10 @@ export default function App() {
         editingExpense={editingExpense}
         friends={trip.friends}
         currency={trip.currency}
+        autoStartCamera={autoStartCamera}
         onClose={() => {
           setModalOpen(false);
+          setAutoStartCamera(false);
           setEditingExpense(null);
         }}
         onSave={handleSaveExpense}

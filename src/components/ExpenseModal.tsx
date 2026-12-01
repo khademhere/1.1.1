@@ -22,13 +22,19 @@ import {
   parseExchangeRate,
   type ExchangeRateSuggestion,
 } from '../utils/exchangeRate';
+import {
+  formatExtractedAmountInput,
+  type ScannedReceiptData,
+} from '../utils/receiptScan';
 import { CATEGORY_LABELS, CATEGORY_ORDER } from '../utils/settlement';
+import { ReceiptScannerPanel } from './ReceiptScannerPanel';
 
 interface ExpenseModalProps {
   isOpen: boolean;
   editingExpense: Expense | null;
   friends: Friend[];
   currency: CurrencyCode;
+  autoStartCamera?: boolean;
   onClose: () => void;
   onSave: (expenseData: Omit<Expense, 'id'>, existingId?: string) => void;
 }
@@ -38,6 +44,7 @@ export function ExpenseModal({
   editingExpense,
   friends,
   currency,
+  autoStartCamera = false,
   onClose,
   onSave,
 }: ExpenseModalProps) {
@@ -232,6 +239,26 @@ export function ExpenseModal({
     if (error) setError(null);
   };
 
+  const handleScannedReceipt = (data: ScannedReceiptData) => {
+    const targetCurrency = data.currency ?? receiptCurrency;
+    if (data.merchant) {
+      setDescription(data.merchant);
+    }
+    if (data.currency && data.currency !== receiptCurrency) {
+      handleReceiptCurrencyChange(data.currency);
+    }
+    if (data.totalAmount !== null) {
+      setAmountInput(formatExtractedAmountInput(data.totalAmount, targetCurrency));
+    }
+    if (data.date) {
+      setDate(data.date);
+    }
+    if (data.category) {
+      setCategory(data.category);
+    }
+    if (error) setError(null);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedDesc = description.trim();
@@ -335,6 +362,15 @@ export function ExpenseModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
+          {!editingExpense && (
+            <ReceiptScannerPanel
+              isModalOpen={isOpen}
+              autoStartCamera={autoStartCamera}
+              fallbackCurrency={receiptCurrency}
+              onExtracted={handleScannedReceipt}
+            />
+          )}
+
           {/* Description */}
           <div>
             <label htmlFor="expense-description" className="block text-xs font-medium text-slate-700">
