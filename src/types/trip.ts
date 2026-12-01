@@ -32,11 +32,28 @@ export interface Expense {
   exchangeRate?: number;
 }
 
+export type CategoryBudgets = Partial<Record<ExpenseCategory, number>>;
+
+export type BudgetStatus = 'unset' | 'ok' | 'near' | 'over';
+
+export interface CategoryBudgetProgress {
+  category: ExpenseCategory;
+  label: string;
+  spentMinor: number;
+  limitMinor: number | null;
+  remainingMinor: number | null;
+  overByMinor: number;
+  usagePercent: number; // Uncapped integer percentage (e.g., 110 when 10% over)
+  fillPercent: number; // Clamped 0..100 for progress bar width
+  status: BudgetStatus;
+}
+
 export interface TripState {
   tripName: string;
   currency: CurrencyCode;
   friends: Friend[];
   expenses: Expense[];
+  categoryBudgets?: CategoryBudgets;
 }
 
 export interface PersonBalance {
