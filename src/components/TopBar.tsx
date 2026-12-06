@@ -44,6 +44,12 @@ export function TopBar({ onOpenAddExpense, disabledAdd = false }: TopBarProps) {
           >
             Settle Up
           </a>
+          <a
+            href="#recurring"
+            className="whitespace-nowrap shrink-0 py-1 hover:text-slate-900 hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+          >
+            Recurring
+          </a>
         </nav>
 
         <div className="flex items-center shrink-0">

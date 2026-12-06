@@ -292,10 +292,15 @@ export function filterTripExpenses(
       (friendMap.get(id) ?? '').toLowerCase().includes(query),
     );
 
+    const recurrenceText = exp.recurringFrequency
+      ? `recurring ${exp.recurringFrequency}`
+      : '';
+
     return (
       exp.description.toLowerCase().includes(query) ||
       payerName.includes(query) ||
       catLabel.includes(query) ||
+      recurrenceText.includes(query) ||
       participantMatch
     );
   });

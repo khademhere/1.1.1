@@ -7,6 +7,7 @@ import {
   Pencil,
   Plus,
   Receipt,
+  Repeat,
   Search,
   Trash2,
   Utensils,
@@ -304,6 +305,24 @@ export function ReceiptsSection({
                       <p className="truncate font-medium text-slate-900">{exp.description}</p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
                         <span>{CATEGORY_LABELS[exp.category]}</span>
+                        {exp.recurringFrequency && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 font-medium text-blue-700 tabular-nums">
+                              <Repeat className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>
+                                {exp.recurringFrequency === 'weekly'
+                                  ? 'Weekly'
+                                  : 'Monthly'}
+                                {exp.recurringOccurrence &&
+                                exp.recurringTotal &&
+                                exp.recurringTotal > 1
+                                  ? ` ${exp.recurringOccurrence}/${exp.recurringTotal}`
+                                  : ''}
+                              </span>
+                            </span>
+                          </>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span>Paid by {payerName}</span>
                         <span aria-hidden="true">·</span>
@@ -343,7 +362,16 @@ export function ReceiptsSection({
                       <button
                         type="button"
                         onClick={() => onEditExpense(exp)}
-                        aria-label={`Edit '${exp.description}'`}
+                        aria-label={
+                          exp.recurringId
+                            ? `Edit recurring '${exp.description}'`
+                            : `Edit '${exp.description}'`
+                        }
+                        title={
+                          exp.recurringId
+                            ? 'Edit recurring expense rule'
+                            : 'Edit receipt'
+                        }
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -351,7 +379,16 @@ export function ReceiptsSection({
                       <button
                         type="button"
                         onClick={() => onDeleteExpense(exp.id)}
-                        aria-label={`Delete '${exp.description}'`}
+                        aria-label={
+                          exp.recurringId
+                            ? `Skip '${exp.description}' on ${exp.date}`
+                            : `Delete '${exp.description}'`
+                        }
+                        title={
+                          exp.recurringId
+                            ? 'Skip this occurrence'
+                            : 'Delete receipt'
+                        }
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

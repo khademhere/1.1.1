@@ -2,12 +2,25 @@ import { useEffect, useMemo, useState } from 'react';
 import { BalancesPanel } from './components/BalancesPanel';
 import { ExpenseModal } from './components/ExpenseModal';
 import { ReceiptsSection } from './components/ReceiptsSection';
+import { RecurringExpensesPanel } from './components/RecurringExpensesPanel';
 import { TopBar } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
 import { TripHeader } from './components/TripHeader';
 import { createDemoTrip } from './data/demoTrip';
-import type { CurrencyCode, Expense, Transfer, TripState } from './types/trip';
+import type {
+  CurrencyCode,
+  Expense,
+  RecurrenceFrequency,
+  RecurringExpense,
+  Transfer,
+  TripState,
+} from './types/trip';
 import { buildCsvFilename, buildExpensesCsv } from './utils/csv';
+import {
+  deriveDefaultTripDates,
+  isValidTripDate,
+  syncRecurringExpenses,
+} from './utils/recurring';
 import {
   buildSettlementSummaryText,
   computeCategoryBreakdown,
@@ -54,6 +67,35 @@ function loadPreviousDayBaseline(todayStr: string): DailySpendBaseline | null {
   }
 }
 
+function normalizeTripState(rawTrip: TripState): TripState {
+  const fallbackDates = deriveDefaultTripDates(rawTrip.expenses, getLocalDateString());
+  const startDate = isValidTripDate(rawTrip.startDate)
+    ? rawTrip.startDate
+    : fallbackDates.startDate;
+  const endDate =
+    isValidTripDate(rawTrip.endDate) && rawTrip.endDate >= startDate
+      ? rawTrip.endDate
+      : fallbackDates.endDate >= startDate
+        ? fallbackDates.endDate
+        : startDate;
+  const recurringExpenses = Array.isArray(rawTrip.recurringExpenses)
+    ? rawTrip.recurringExpenses
+    : [];
+
+  return {
+    ...rawTrip,
+    startDate,
+    endDate,
+    recurringExpenses,
+    expenses: syncRecurringExpenses(
+      rawTrip.expenses,
+      recurringExpenses,
+      startDate,
+      endDate,
+    ),
+  };
+}
+
 function loadInitialTrip(): TripState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -65,7 +107,7 @@ function loadInitialTrip(): TripState {
         Array.isArray(parsed.friends) &&
         Array.isArray(parsed.expenses)
       ) {
-        return parsed;
+        return normalizeTripState(parsed);
       }
     }
   } catch {
@@ -78,7 +120,9 @@ export default function App() {
   const [trip, setTrip] = useState<TripState>(loadInitialTrip);
   const [modalOpen, setModalOpen] = useState(false);
   const [autoStartCamera, setAutoStartCamera] = useState(false);
+  const [initialSchedule, setInitialSchedule] = useState<'once' | RecurrenceFrequency>('once');
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [editingRecurring, setEditingRecurring] = useState<RecurringExpense | null>(null);
   const todayStr = getLocalDateString();
   const [previousBaseline] = useState<DailySpendBaseline | null>(() =>
     loadPreviousDayBaseline(todayStr),
@@ -140,20 +184,63 @@ export default function App() {
     [trip, balances, transfers],
   );
 
+  const tripDates = useMemo(() => {
+    const fallback = deriveDefaultTripDates(trip.expenses, todayStr);
+    const start = isValidTripDate(trip.startDate) ? trip.startDate : fallback.startDate;
+    const end =
+      isValidTripDate(trip.endDate) && trip.endDate >= start
+        ? trip.endDate
+        : fallback.endDate >= start
+          ? fallback.endDate
+          : start;
+    return { startDate: start, endDate: end };
+  }, [trip.startDate, trip.endDate, trip.expenses, todayStr]);
+
+  const recurringExpenses = trip.recurringExpenses ?? [];
+
   const handleOpenAddExpense = () => {
     setEditingExpense(null);
+    setEditingRecurring(null);
+    setInitialSchedule('once');
+    setAutoStartCamera(false);
+    setModalOpen(true);
+  };
+
+  const handleOpenAddRecurring = () => {
+    setEditingExpense(null);
+    setEditingRecurring(null);
+    setInitialSchedule('weekly');
     setAutoStartCamera(false);
     setModalOpen(true);
   };
 
   const handleOpenScanExpense = () => {
     setEditingExpense(null);
+    setEditingRecurring(null);
+    setInitialSchedule('once');
     setAutoStartCamera(true);
     setModalOpen(true);
   };
 
+  const handleEditRecurring = (rule: RecurringExpense) => {
+    setEditingExpense(null);
+    setEditingRecurring(rule);
+    setInitialSchedule(rule.frequency);
+    setAutoStartCamera(false);
+    setModalOpen(true);
+  };
+
   const handleEditExpense = (expense: Expense) => {
+    if (expense.recurringId) {
+      const parentRule = recurringExpenses.find((r) => r.id === expense.recurringId);
+      if (parentRule) {
+        handleEditRecurring(parentRule);
+        return;
+      }
+    }
+    setEditingRecurring(null);
     setEditingExpense(expense);
+    setInitialSchedule('once');
     setAutoStartCamera(false);
     setModalOpen(true);
   };
@@ -179,11 +266,109 @@ export default function App() {
     });
   };
 
+  const handleSaveRecurring = (
+    ruleData: Omit<RecurringExpense, 'id'>,
+    existingId?: string,
+  ) => {
+    setTrip((prev) => {
+      const currentRules = prev.recurringExpenses ?? [];
+      const nextRules = existingId
+        ? currentRules.map((r) =>
+            r.id === existingId
+              ? {
+                  ...ruleData,
+                  id: existingId,
+                  excludedDates: r.excludedDates,
+                }
+              : r,
+          )
+        : [
+            {
+              ...ruleData,
+              id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            },
+            ...currentRules,
+          ];
+
+      const start = prev.startDate ?? tripDates.startDate;
+      const end = prev.endDate ?? tripDates.endDate;
+      return {
+        ...prev,
+        startDate: start,
+        endDate: end,
+        recurringExpenses: nextRules,
+        expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
+      };
+    });
+  };
+
+  const handleToggleRecurring = (ruleId: string) => {
+    setTrip((prev) => {
+      const nextRules = (prev.recurringExpenses ?? []).map((r) =>
+        r.id === ruleId ? { ...r, active: !r.active } : r,
+      );
+      const start = prev.startDate ?? tripDates.startDate;
+      const end = prev.endDate ?? tripDates.endDate;
+      return {
+        ...prev,
+        recurringExpenses: nextRules,
+        expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
+      };
+    });
+  };
+
+  const handleDeleteRecurring = (ruleId: string) => {
+    setTrip((prev) => {
+      const nextRules = (prev.recurringExpenses ?? []).filter((r) => r.id !== ruleId);
+      const start = prev.startDate ?? tripDates.startDate;
+      const end = prev.endDate ?? tripDates.endDate;
+      return {
+        ...prev,
+        recurringExpenses: nextRules,
+        expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
+      };
+    });
+  };
+
+  const handleRestoreSkippedRecurring = (ruleId: string) => {
+    setTrip((prev) => {
+      const nextRules = (prev.recurringExpenses ?? []).map((r) =>
+        r.id === ruleId ? { ...r, excludedDates: undefined } : r,
+      );
+      const start = prev.startDate ?? tripDates.startDate;
+      const end = prev.endDate ?? tripDates.endDate;
+      return {
+        ...prev,
+        recurringExpenses: nextRules,
+        expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
+      };
+    });
+  };
+
   const handleDeleteExpense = (expenseId: string) => {
-    setTrip((prev) => ({
-      ...prev,
-      expenses: prev.expenses.filter((exp) => exp.id !== expenseId),
-    }));
+    setTrip((prev) => {
+      const target = prev.expenses.find((exp) => exp.id === expenseId);
+      if (target?.recurringId) {
+        const nextRules = (prev.recurringExpenses ?? []).map((r) => {
+          if (r.id !== target.recurringId) return r;
+          const nextExcluded = Array.from(
+            new Set([...(r.excludedDates ?? []), target.date]),
+          ).sort();
+          return { ...r, excludedDates: nextExcluded };
+        });
+        const start = prev.startDate ?? tripDates.startDate;
+        const end = prev.endDate ?? tripDates.endDate;
+        return {
+          ...prev,
+          recurringExpenses: nextRules,
+          expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
+        };
+      }
+      return {
+        ...prev,
+        expenses: prev.expenses.filter((exp) => exp.id !== expenseId),
+      };
+    });
   };
 
   const handleAddFriend = (rawName: string): { ok: boolean; error?: string } => {
@@ -206,10 +391,24 @@ export default function App() {
   };
 
   const handleRemoveFriend = (friendId: string) => {
-    setTrip((prev) => ({
-      ...prev,
-      friends: prev.friends.filter((f) => f.id !== friendId),
-    }));
+    setTrip((prev) => {
+      const nextFriends = prev.friends.filter((f) => f.id !== friendId);
+      const nextRules = (prev.recurringExpenses ?? [])
+        .filter((r) => r.paidById !== friendId)
+        .map((r) => ({
+          ...r,
+          participantIds: r.participantIds.filter((id) => id !== friendId),
+        }))
+        .filter((r) => r.participantIds.length > 0);
+      const start = prev.startDate ?? tripDates.startDate;
+      const end = prev.endDate ?? tripDates.endDate;
+      return {
+        ...prev,
+        friends: nextFriends,
+        recurringExpenses: nextRules,
+        expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
+      };
+    });
   };
 
   const handleMarkPaid = (transfer: Transfer) => {
@@ -238,6 +437,23 @@ export default function App() {
     setTrip((prev) => ({ ...prev, tripName }));
   };
 
+  const handleUpdateTripDates = (startDate: string, endDate: string) => {
+    if (!isValidTripDate(startDate) || !isValidTripDate(endDate) || endDate < startDate) {
+      return;
+    }
+    setTrip((prev) => ({
+      ...prev,
+      startDate,
+      endDate,
+      expenses: syncRecurringExpenses(
+        prev.expenses,
+        prev.recurringExpenses ?? [],
+        startDate,
+        endDate,
+      ),
+    }));
+  };
+
   const handleChangeCurrency = (currency: CurrencyCode) => {
     setTrip((prev) => ({ ...prev, currency }));
   };
@@ -250,6 +466,7 @@ export default function App() {
     setTrip((prev) => ({
       ...prev,
       expenses: [],
+      recurringExpenses: [],
     }));
   };
 
@@ -277,12 +494,15 @@ export default function App() {
         <TripHeader
           tripName={trip.tripName}
           currency={trip.currency}
+          startDate={tripDates.startDate}
+          endDate={tripDates.endDate}
           friendCount={trip.friends.length}
           receiptCount={tripReceiptCount}
           totalSpendMinor={totalSpendMinor}
           spendingTrend={spendingTrend}
           transferCount={transfers.length}
           onUpdateTripName={handleUpdateTripName}
+          onUpdateTripDates={handleUpdateTripDates}
           onChangeCurrency={handleChangeCurrency}
           onResetDemo={handleResetDemo}
           onStartBlank={handleStartBlank}
@@ -318,6 +538,19 @@ export default function App() {
               onAddFriend={handleAddFriend}
               onRemoveFriend={handleRemoveFriend}
             />
+
+            <RecurringExpensesPanel
+              recurringExpenses={recurringExpenses}
+              friends={trip.friends}
+              currency={trip.currency}
+              tripStartDate={tripDates.startDate}
+              tripEndDate={tripDates.endDate}
+              onOpenAddRecurring={handleOpenAddRecurring}
+              onEditRecurring={handleEditRecurring}
+              onToggleRecurring={handleToggleRecurring}
+              onDeleteRecurring={handleDeleteRecurring}
+              onRestoreSkipped={handleRestoreSkippedRecurring}
+            />
           </div>
         </div>
       </main>
@@ -325,6 +558,10 @@ export default function App() {
       <ExpenseModal
         isOpen={modalOpen}
         editingExpense={editingExpense}
+        editingRecurring={editingRecurring}
+        initialSchedule={initialSchedule}
+        tripStartDate={tripDates.startDate}
+        tripEndDate={tripDates.endDate}
         friends={trip.friends}
         currency={trip.currency}
         autoStartCamera={autoStartCamera}
@@ -332,8 +569,10 @@ export default function App() {
           setModalOpen(false);
           setAutoStartCamera(false);
           setEditingExpense(null);
+          setEditingRecurring(null);
         }}
         onSave={handleSaveExpense}
+        onSaveRecurring={handleSaveRecurring}
       />
     </div>
   );

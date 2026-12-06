@@ -16,6 +16,8 @@ export interface Friend {
   name: string;
 }
 
+export type RecurrenceFrequency = 'weekly' | 'monthly';
+
 export interface Expense {
   id: string;
   description: string;
@@ -30,13 +32,38 @@ export interface Expense {
   originalCurrency?: CurrencyCode;
   originalAmountMinor?: number;
   exchangeRate?: number;
+  recurringId?: string;
+  recurringFrequency?: RecurrenceFrequency;
+  recurringOccurrence?: number;
+  recurringTotal?: number;
+}
+
+export interface RecurringExpense {
+  id: string;
+  description: string;
+  amountMinor: number; // Integer minor units per occurrence in trip base currency
+  category: ExpenseCategory;
+  frequency: RecurrenceFrequency;
+  paidById: string;
+  participantIds: string[];
+  splitMode: SplitMode;
+  customSharesMinor?: Record<string, number>;
+  startDate?: string; // Optional YYYY-MM-DD override inside trip range
+  active: boolean;
+  excludedDates?: string[]; // Individual occurrence dates manually removed by user
+  originalCurrency?: CurrencyCode;
+  originalAmountMinor?: number;
+  exchangeRate?: number;
 }
 
 export interface TripState {
   tripName: string;
   currency: CurrencyCode;
+  startDate?: string; // YYYY-MM-DD inclusive trip start
+  endDate?: string; // YYYY-MM-DD inclusive trip end
   friends: Friend[];
   expenses: Expense[];
+  recurringExpenses?: RecurringExpense[];
 }
 
 export interface PersonBalance {

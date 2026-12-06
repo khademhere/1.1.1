@@ -1,4 +1,5 @@
 import {
+  Calendar,
   Check,
   Minus,
   Pencil,
@@ -7,24 +8,32 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CurrencyCode } from '../types/trip';
 import {
   CURRENCIES,
   formatMinorUnits,
   formatSignedMinorUnits,
 } from '../utils/currency';
+import {
+  computeTripDurationDays,
+  formatTripDateRange,
+  isValidTripDate,
+} from '../utils/recurring';
 import type { SpendingTrend } from '../utils/settlement';
 
 interface TripHeaderProps {
   tripName: string;
   currency: CurrencyCode;
+  startDate: string;
+  endDate: string;
   friendCount: number;
   receiptCount: number;
   totalSpendMinor: number;
   spendingTrend: SpendingTrend;
   transferCount: number;
   onUpdateTripName: (name: string) => void;
+  onUpdateTripDates: (startDate: string, endDate: string) => void;
   onChangeCurrency: (currency: CurrencyCode) => void;
   onResetDemo: () => void;
   onStartBlank: () => void;
@@ -33,12 +42,15 @@ interface TripHeaderProps {
 export function TripHeader({
   tripName,
   currency,
+  startDate,
+  endDate,
   friendCount,
   receiptCount,
   totalSpendMinor,
   spendingTrend,
   transferCount,
   onUpdateTripName,
+  onUpdateTripDates,
   onChangeCurrency,
   onResetDemo,
   onStartBlank,
@@ -46,7 +58,20 @@ export function TripHeader({
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(tripName);
 
+  const [isEditingDates, setIsEditingDates] = useState(false);
+  const [draftStart, setDraftStart] = useState(startDate);
+  const [draftEnd, setDraftEnd] = useState(endDate);
+  const [dateError, setDateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraftStart(startDate);
+    setDraftEnd(endDate);
+    setDateError(null);
+  }, [startDate, endDate]);
+
   const avgPerPersonMinor = friendCount > 0 ? Math.round(totalSpendMinor / friendCount) : 0;
+  const durationDays = computeTripDurationDays(startDate, endDate);
+  const formattedRange = formatTripDateRange(startDate, endDate);
 
   const handleSaveTitle = (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,13 +84,51 @@ export function TripHeader({
     setIsEditingTitle(false);
   };
 
+  const handleDateDraftChange = (nextStart: string, nextEnd: string) => {
+    setDraftStart(nextStart);
+    setDraftEnd(nextEnd);
+    if (!isValidTripDate(nextStart) || !isValidTripDate(nextEnd)) {
+      setDateError('Enter valid start and end dates.');
+      return;
+    }
+    if (nextEnd < nextStart) {
+      setDateError('End date must be on or after the start date.');
+      return;
+    }
+    setDateError(null);
+    onUpdateTripDates(nextStart, nextEnd);
+  };
+
   return (
     <section id="overview" className="scroll-mt-20">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500">
-            Group Trip Ledger · {friendCount} {friendCount === 1 ? 'traveler' : 'travelers'}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-500">
+            <span>
+              Group Trip Ledger · {friendCount}{' '}
+              {friendCount === 1 ? 'traveler' : 'travelers'}
+            </span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => {
+                setDraftStart(startDate);
+                setDraftEnd(endDate);
+                setDateError(null);
+                setIsEditingDates((prev) => !prev);
+              }}
+              aria-expanded={isEditingDates}
+              aria-label="Edit trip dates"
+              data-testid="trip-dates-button"
+              className="inline-flex items-center gap-1 rounded text-slate-600 transition-colors hover:text-blue-700 hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 tabular-nums"
+            >
+              <Calendar className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <span>
+                {formattedRange} ({durationDays}{' '}
+                {durationDays === 1 ? 'day' : 'days'})
+              </span>
+            </button>
+          </div>
 
           {isEditingTitle ? (
             <form onSubmit={handleSaveTitle} className="mt-1 flex items-center gap-2">
@@ -106,6 +169,46 @@ export function TripHeader({
               >
                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+            </div>
+          )}
+
+          {isEditingDates && (
+            <div
+              data-testid="trip-dates-editor"
+              className="mt-2.5 flex flex-wrap items-center gap-2.5 text-xs"
+            >
+              <label htmlFor="trip-start-date" className="font-medium text-slate-600">
+                Trip start
+              </label>
+              <input
+                id="trip-start-date"
+                type="date"
+                value={draftStart}
+                onChange={(e) => handleDateDraftChange(e.target.value, draftEnd)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-mono text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              />
+              <label htmlFor="trip-end-date" className="font-medium text-slate-600">
+                to
+              </label>
+              <input
+                id="trip-end-date"
+                type="date"
+                value={draftEnd}
+                onChange={(e) => handleDateDraftChange(draftStart, e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-mono text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              />
+              <button
+                type="button"
+                onClick={() => setIsEditingDates(false)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                Done
+              </button>
+              {dateError && (
+                <span role="alert" className="font-medium text-red-700">
+                  {dateError}
+                </span>
+              )}
             </div>
           )}
         </div>

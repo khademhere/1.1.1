@@ -56,9 +56,17 @@ export function buildExpensesCsv(trip: TripState): string {
       .filter((name): name is string => Boolean(name))
       .join('; ');
 
+    const typeLabel = exp.isSettlement
+      ? 'Settlement'
+      : exp.recurringFrequency === 'weekly'
+        ? 'Recurring (Weekly)'
+        : exp.recurringFrequency === 'monthly'
+          ? 'Recurring (Monthly)'
+          : 'Expense';
+
     const rowFields = [
       escapeCsvField(exp.date),
-      escapeCsvField(exp.isSettlement ? 'Settlement' : 'Expense'),
+      escapeCsvField(typeLabel),
       escapeCsvField(exp.description),
       escapeCsvField(exp.isSettlement ? 'Settlement' : CATEGORY_LABELS[exp.category]),
       escapeCsvField(payerName),

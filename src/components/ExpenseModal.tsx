@@ -1,10 +1,12 @@
-import { RefreshCw, X } from 'lucide-react';
+import { RefreshCw, Repeat, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {
   CurrencyCode,
   Expense,
   ExpenseCategory,
   Friend,
+  RecurrenceFrequency,
+  RecurringExpense,
   SplitMode,
 } from '../types/trip';
 import {
@@ -26,30 +28,52 @@ import {
   formatExtractedAmountInput,
   type ScannedReceiptData,
 } from '../utils/receiptScan';
+import {
+  computeTripDurationDays,
+  formatShortIsoDate,
+  formatTripDateRange,
+  previewRecurringSchedule,
+} from '../utils/recurring';
 import { CATEGORY_LABELS, CATEGORY_ORDER } from '../utils/settlement';
 import { ReceiptScannerPanel } from './ReceiptScannerPanel';
+
+type ExpenseSchedule = 'once' | RecurrenceFrequency;
 
 interface ExpenseModalProps {
   isOpen: boolean;
   editingExpense: Expense | null;
+  editingRecurring?: RecurringExpense | null;
+  initialSchedule?: ExpenseSchedule;
+  tripStartDate: string;
+  tripEndDate: string;
   friends: Friend[];
   currency: CurrencyCode;
   autoStartCamera?: boolean;
   onClose: () => void;
   onSave: (expenseData: Omit<Expense, 'id'>, existingId?: string) => void;
+  onSaveRecurring: (
+    ruleData: Omit<RecurringExpense, 'id'>,
+    existingId?: string,
+  ) => void;
 }
 
 export function ExpenseModal({
   isOpen,
   editingExpense,
+  editingRecurring = null,
+  initialSchedule = 'once',
+  tripStartDate,
+  tripEndDate,
   friends,
   currency,
   autoStartCamera = false,
   onClose,
   onSave,
+  onSaveRecurring,
 }: ExpenseModalProps) {
   const baseCurrencyConfig = getCurrencyConfig(currency);
 
+  const [schedule, setSchedule] = useState<ExpenseSchedule>('once');
   const [description, setDescription] = useState('');
   const [receiptCurrency, setReceiptCurrency] = useState<CurrencyCode>(currency);
   const [amountInput, setAmountInput] = useState('');
@@ -70,44 +94,56 @@ export function ExpenseModal({
 
   const receiptCurrencyConfig = getCurrencyConfig(receiptCurrency);
   const isForeignCurrency = receiptCurrency !== currency;
+  const isRecurring = schedule !== 'once';
 
   useEffect(() => {
     if (!isOpen) return;
 
-    if (editingExpense) {
-      setDescription(editingExpense.description);
-      const hasOriginalForeign =
-        editingExpense.originalCurrency &&
-        editingExpense.originalCurrency !== currency &&
-        editingExpense.originalAmountMinor !== undefined &&
-        editingExpense.exchangeRate !== undefined;
+    const source = editingRecurring ?? editingExpense;
 
-      if (hasOriginalForeign && editingExpense.originalCurrency && editingExpense.originalAmountMinor !== undefined) {
-        setReceiptCurrency(editingExpense.originalCurrency);
+    if (source) {
+      setSchedule(editingRecurring ? editingRecurring.frequency : 'once');
+      setDescription(source.description);
+      const hasOriginalForeign =
+        source.originalCurrency &&
+        source.originalCurrency !== currency &&
+        source.originalAmountMinor !== undefined &&
+        source.exchangeRate !== undefined;
+
+      if (
+        hasOriginalForeign &&
+        source.originalCurrency &&
+        source.originalAmountMinor !== undefined
+      ) {
+        setReceiptCurrency(source.originalCurrency);
         setAmountInput(
           formatMinorUnitsInput(
-            editingExpense.originalAmountMinor,
-            editingExpense.originalCurrency,
+            source.originalAmountMinor,
+            source.originalCurrency,
           ),
         );
-        setRateInput(formatExchangeRate(editingExpense.exchangeRate ?? 1));
+        setRateInput(formatExchangeRate(source.exchangeRate ?? 1));
         setPreserveEditRate(true);
       } else {
         setReceiptCurrency(currency);
-        setAmountInput(formatMinorUnitsInput(editingExpense.amountMinor, currency));
+        setAmountInput(formatMinorUnitsInput(source.amountMinor, currency));
         setRateInput('');
         setPreserveEditRate(false);
       }
 
-      setCategory(editingExpense.category);
-      setPaidById(editingExpense.paidById);
-      setDate(editingExpense.date);
-      setParticipantIds(editingExpense.participantIds);
-      setSplitMode(editingExpense.splitMode);
+      setCategory(source.category);
+      setPaidById(source.paidById);
+      setDate(
+        editingRecurring
+          ? editingRecurring.startDate ?? tripStartDate
+          : editingExpense?.date ?? tripStartDate,
+      );
+      setParticipantIds(source.participantIds);
+      setSplitMode(source.splitMode);
 
       const initialCustom: Record<string, string> = {};
       for (const f of friends) {
-        const val = editingExpense.customSharesMinor?.[f.id];
+        const val = source.customSharesMinor?.[f.id];
         initialCustom[f.id] =
           val !== undefined
             ? formatMinorUnitsInput(val, currency)
@@ -118,14 +154,15 @@ export function ExpenseModal({
       setCustomInputs(initialCustom);
     } else {
       const today = new Date().toISOString().slice(0, 10);
+      setSchedule(initialSchedule);
       setDescription('');
       setReceiptCurrency(currency);
       setAmountInput('');
       setRateInput('');
       setPreserveEditRate(false);
-      setCategory('meals');
+      setCategory(initialSchedule === 'once' ? 'meals' : 'other');
       setPaidById(friends[0]?.id ?? '');
-      setDate(today);
+      setDate(initialSchedule === 'once' ? today : tripStartDate);
       setParticipantIds(friends.map((f) => f.id));
       setSplitMode('equal');
       const blankCustom: Record<string, string> = {};
@@ -137,7 +174,16 @@ export function ExpenseModal({
     setSuggestedRate(null);
     setRateError(null);
     setError(null);
-  }, [isOpen, editingExpense, friends, currency, baseCurrencyConfig.decimals]);
+  }, [
+    isOpen,
+    editingExpense,
+    editingRecurring,
+    initialSchedule,
+    tripStartDate,
+    friends,
+    currency,
+    baseCurrencyConfig.decimals,
+  ]);
 
   // Fetch live exchange rate suggestion whenever a foreign currency is chosen
   useEffect(() => {
@@ -218,6 +264,30 @@ export function ExpenseModal({
     }
     return sum;
   }, [participantIds, customInputs, currency]);
+
+  const recurringPreview = useMemo(() => {
+    if (schedule === 'once') return null;
+    return previewRecurringSchedule(
+      schedule,
+      parsedTotalMinor ?? 0,
+      tripStartDate,
+      tripEndDate,
+      date || tripStartDate,
+      editingRecurring?.excludedDates,
+    );
+  }, [
+    schedule,
+    parsedTotalMinor,
+    tripStartDate,
+    tripEndDate,
+    date,
+    editingRecurring?.excludedDates,
+  ]);
+
+  const tripDurationDays = useMemo(
+    () => computeTripDurationDays(tripStartDate, tripEndDate),
+    [tripStartDate, tripEndDate],
+  );
 
   if (!isOpen) return null;
 
@@ -314,6 +384,32 @@ export function ExpenseModal({
       }
     }
 
+    if (schedule !== 'once') {
+      const customStart =
+        date && date > tripStartDate ? date : undefined;
+      onSaveRecurring(
+        {
+          description: trimmedDesc,
+          amountMinor,
+          category,
+          frequency: schedule,
+          paidById,
+          participantIds,
+          splitMode,
+          customSharesMinor,
+          startDate: customStart,
+          active: editingRecurring ? editingRecurring.active : true,
+          originalCurrency: isForeignCurrency ? receiptCurrency : undefined,
+          originalAmountMinor: isForeignCurrency ? foreignAmountMinor : undefined,
+          exchangeRate:
+            isForeignCurrency && parsedExchangeRate ? parsedExchangeRate : undefined,
+        },
+        editingRecurring?.id,
+      );
+      onClose();
+      return;
+    }
+
     onSave(
       {
         description: trimmedDesc,
@@ -349,7 +445,13 @@ export function ExpenseModal({
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <h2 id="expense-modal-title" className="font-display text-lg font-semibold text-slate-900">
-            {editingExpense ? 'Edit Receipt' : 'Add Shared Receipt'}
+            {editingRecurring
+              ? 'Edit Recurring Expense'
+              : editingExpense
+                ? 'Edit Receipt'
+                : isRecurring
+                  ? 'Add Recurring Expense'
+                  : 'Add Shared Receipt'}
           </h2>
           <button
             type="button"
@@ -362,7 +464,7 @@ export function ExpenseModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
-          {!editingExpense && (
+          {!editingExpense && !editingRecurring && !isRecurring && (
             <ReceiptScannerPanel
               isModalOpen={isOpen}
               autoStartCamera={autoStartCamera}
@@ -371,10 +473,59 @@ export function ExpenseModal({
             />
           )}
 
+          {/* Schedule selector (One-time vs Weekly / Monthly recurring) */}
+          {!editingExpense && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700">Schedule</span>
+              <div
+                role="group"
+                aria-label="Expense schedule"
+                className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs"
+              >
+                {(
+                  editingRecurring
+                    ? (['weekly', 'monthly'] as const)
+                    : (['once', 'weekly', 'monthly'] as const)
+                ).map((mode) => {
+                  const active = schedule === mode;
+                  const label =
+                    mode === 'once'
+                      ? 'One-time'
+                      : mode === 'weekly'
+                        ? 'Weekly'
+                        : 'Monthly';
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setSchedule(mode);
+                        if (mode !== 'once' && !editingRecurring) {
+                          setDate(tripStartDate);
+                        } else if (mode === 'once' && !editingExpense) {
+                          setDate(new Date().toISOString().slice(0, 10));
+                        }
+                        if (error) setError(null);
+                      }}
+                      className={`rounded-md px-3 py-1 font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        active
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Description */}
           <div>
             <label htmlFor="expense-description" className="block text-xs font-medium text-slate-700">
-              Receipt description
+              {isRecurring ? 'Recurring expense name' : 'Receipt description'}
             </label>
             <input
               id="expense-description"
@@ -384,7 +535,11 @@ export function ExpenseModal({
                 setDescription(e.target.value);
                 if (error) setError(null);
               }}
-              placeholder="e.g. Shinkansen tickets, Mountain Airbnb, Ramen dinner"
+              placeholder={
+                isRecurring
+                  ? 'e.g. Car rental fee, Pocket Wi-Fi, Travel eSIM plan'
+                  : 'e.g. Shinkansen tickets, Mountain Airbnb, Ramen dinner'
+              }
               maxLength={80}
               autoFocus
               className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
@@ -395,7 +550,9 @@ export function ExpenseModal({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <div className="sm:col-span-5">
               <label htmlFor="expense-amount" className="block text-xs font-medium text-slate-700">
-                Total amount ({receiptCurrency})
+                {isRecurring
+                  ? `Per ${schedule === 'weekly' ? 'week' : 'month'} (${receiptCurrency})`
+                  : `Total amount (${receiptCurrency})`}
               </label>
               <div className="relative mt-1">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-sm text-slate-500">
@@ -438,7 +595,7 @@ export function ExpenseModal({
 
             <div className="sm:col-span-4">
               <label htmlFor="expense-date" className="block text-xs font-medium text-slate-700">
-                Date
+                {isRecurring ? 'Starts on' : 'Date'}
               </label>
               <input
                 id="expense-date"
@@ -449,6 +606,46 @@ export function ExpenseModal({
               />
             </div>
           </div>
+
+          {/* Live Recurring Schedule Preview */}
+          {isRecurring && recurringPreview && (
+            <div
+              data-testid="recurring-schedule-preview"
+              className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs space-y-1"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
+                  <Repeat className="h-3.5 w-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    Auto-adds {recurringPreview.count} {schedule}{' '}
+                    {recurringPreview.count === 1 ? 'charge' : 'charges'} across{' '}
+                    {tripDurationDays} trip {tripDurationDays === 1 ? 'day' : 'days'}
+                  </span>
+                </span>
+                {parsedTotalMinor !== null && (
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatMinorUnits(recurringPreview.totalMinor, currency)} total
+                  </span>
+                )}
+              </div>
+              {recurringPreview.count > 0 ? (
+                <p className="text-slate-500 tabular-nums">
+                  Trip window: {formatTripDateRange(tripStartDate, tripEndDate)} · Dates:{' '}
+                  {recurringPreview.dates
+                    .slice(0, 4)
+                    .map((d) => formatShortIsoDate(d))
+                    .join(', ')}
+                  {recurringPreview.dates.length > 4
+                    ? ` +${recurringPreview.dates.length - 4} more`
+                    : ''}
+                </p>
+              ) : (
+                <p className="font-medium text-amber-700">
+                  Start date falls after trip end ({formatShortIsoDate(tripEndDate, true)}) — 0 charges will be added until dates overlap.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Foreign Currency Conversion Helper */}
           {isForeignCurrency && (
@@ -738,7 +935,13 @@ export function ExpenseModal({
               type="submit"
               className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
-              {editingExpense ? 'Save Changes' : 'Add Receipt'}
+              {editingRecurring
+                ? 'Save Recurring'
+                : isRecurring
+                  ? 'Add Recurring'
+                  : editingExpense
+                    ? 'Save Changes'
+                    : 'Add Receipt'}
             </button>
           </div>
         </form>
