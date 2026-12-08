@@ -514,6 +514,8 @@ export default function App() {
               expenses={trip.expenses}
               friends={trip.friends}
               currency={trip.currency}
+              tripStartDate={tripDates.startDate}
+              tripEndDate={tripDates.endDate}
               categoryBreakdown={categoryBreakdown}
               onOpenAddExpense={handleOpenAddExpense}
               onOpenScanExpense={handleOpenScanExpense}

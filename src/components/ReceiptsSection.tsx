@@ -28,11 +28,14 @@ import {
   filterTripExpenses,
 } from '../utils/settlement';
 import { CategoryDonutChart } from './CategoryDonutChart';
+import { DailySpendBarChart } from './DailySpendBarChart';
 
 interface ReceiptsSectionProps {
   expenses: Expense[];
   friends: Friend[];
   currency: CurrencyCode;
+  tripStartDate: string;
+  tripEndDate: string;
   categoryBreakdown: CategorySummary[];
   onOpenAddExpense: () => void;
   onOpenScanExpense: () => void;
@@ -52,6 +55,8 @@ export function ReceiptsSection({
   expenses,
   friends,
   currency,
+  tripStartDate,
+  tripEndDate,
   categoryBreakdown,
   onOpenAddExpense,
   onOpenScanExpense,
@@ -60,6 +65,7 @@ export function ReceiptsSection({
   onExportCsv,
 }: ReceiptsSectionProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [exported, setExported] = useState(false);
 
@@ -92,14 +98,27 @@ export function ReceiptsSection({
   useEffect(() => {
     if (tripExpenses.length === 0) {
       setCategoryFilter('all');
+      setSelectedDate(null);
       setSearchQuery('');
     }
   }, [tripExpenses.length]);
 
-  const filteredExpenses = useMemo(
-    () => filterTripExpenses(tripExpenses, friends, categoryFilter, searchQuery),
-    [tripExpenses, friends, categoryFilter, searchQuery],
-  );
+  useEffect(() => {
+    if (selectedDate && !tripExpenses.some((e) => e.date === selectedDate)) {
+      setSelectedDate(null);
+    }
+  }, [selectedDate, tripExpenses]);
+
+  const filteredExpenses = useMemo(() => {
+    const base = filterTripExpenses(
+      tripExpenses,
+      friends,
+      categoryFilter,
+      searchQuery,
+    );
+    if (!selectedDate) return base;
+    return base.filter((exp) => exp.date === selectedDate);
+  }, [tripExpenses, friends, categoryFilter, searchQuery, selectedDate]);
 
   const totalTripSpend = useMemo(
     () => tripExpenses.reduce((sum, e) => sum + e.amountMinor, 0),
@@ -192,13 +211,25 @@ export function ReceiptsSection({
 
           {/* Category Donut Chart & Breakdown (only shown when spend > 0) */}
           {totalTripSpend > 0 && (
-            <CategoryDonutChart
-              categoryBreakdown={categoryBreakdown}
-              totalSpendMinor={totalTripSpend}
-              currency={currency}
-              activeCategory={categoryFilter}
-              onSelectCategory={setCategoryFilter}
-            />
+            <>
+              <CategoryDonutChart
+                categoryBreakdown={categoryBreakdown}
+                totalSpendMinor={totalTripSpend}
+                currency={currency}
+                activeCategory={categoryFilter}
+                onSelectCategory={setCategoryFilter}
+              />
+
+              <DailySpendBarChart
+                expenses={tripExpenses}
+                currency={currency}
+                tripStartDate={tripStartDate}
+                tripEndDate={tripEndDate}
+                activeCategory={categoryFilter}
+                activeDate={selectedDate}
+                onSelectDate={setSelectedDate}
+              />
+            </>
           )}
 
           {/* Filter & Search Toolbar (only shown when receipts exist) */}
@@ -280,6 +311,7 @@ export function ReceiptsSection({
               type="button"
               onClick={() => {
                 setCategoryFilter('all');
+                setSelectedDate(null);
                 setSearchQuery('');
               }}
               className="mt-2 text-sm font-medium text-blue-700 hover:text-blue-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
