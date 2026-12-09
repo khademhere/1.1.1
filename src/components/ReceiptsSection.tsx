@@ -9,9 +9,11 @@ import {
   Receipt,
   Repeat,
   Search,
+  Tag,
   Trash2,
   Utensils,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {
@@ -27,6 +29,7 @@ import {
   computeExpenseShares,
   filterTripExpenses,
 } from '../utils/settlement';
+import { computeTagBreakdown } from '../utils/tags';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { DailySpendBarChart } from './DailySpendBarChart';
 
@@ -65,6 +68,7 @@ export function ReceiptsSection({
   onExportCsv,
 }: ReceiptsSectionProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [exported, setExported] = useState(false);
@@ -95,13 +99,30 @@ export function ReceiptsSection({
     [expenses],
   );
 
+  const tagBreakdown = useMemo(
+    () => computeTagBreakdown(tripExpenses),
+    [tripExpenses],
+  );
+
   useEffect(() => {
     if (tripExpenses.length === 0) {
       setCategoryFilter('all');
+      setTagFilter(null);
       setSelectedDate(null);
       setSearchQuery('');
     }
   }, [tripExpenses.length]);
+
+  useEffect(() => {
+    if (
+      tagFilter &&
+      !tagBreakdown.some(
+        (item) => item.tag.toLowerCase() === tagFilter.toLowerCase(),
+      )
+    ) {
+      setTagFilter(null);
+    }
+  }, [tagFilter, tagBreakdown]);
 
   useEffect(() => {
     if (selectedDate && !tripExpenses.some((e) => e.date === selectedDate)) {
@@ -109,16 +130,31 @@ export function ReceiptsSection({
     }
   }, [selectedDate, tripExpenses]);
 
+  const tagScopedExpenses = useMemo(() => {
+    if (!tagFilter) return tripExpenses;
+    const key = tagFilter.toLowerCase();
+    return tripExpenses.filter((exp) =>
+      (exp.tags ?? []).some((t) => t.toLowerCase() === key),
+    );
+  }, [tripExpenses, tagFilter]);
+
+  const activeTagSummary = useMemo(() => {
+    if (!tagFilter) return null;
+    const key = tagFilter.toLowerCase();
+    return tagBreakdown.find((item) => item.tag.toLowerCase() === key) ?? null;
+  }, [tagFilter, tagBreakdown]);
+
   const filteredExpenses = useMemo(() => {
     const base = filterTripExpenses(
       tripExpenses,
       friends,
       categoryFilter,
       searchQuery,
+      tagFilter,
     );
     if (!selectedDate) return base;
     return base.filter((exp) => exp.date === selectedDate);
-  }, [tripExpenses, friends, categoryFilter, searchQuery, selectedDate]);
+  }, [tripExpenses, friends, categoryFilter, searchQuery, tagFilter, selectedDate]);
 
   const totalTripSpend = useMemo(
     () => tripExpenses.reduce((sum, e) => sum + e.amountMinor, 0),
@@ -221,7 +257,7 @@ export function ReceiptsSection({
               />
 
               <DailySpendBarChart
-                expenses={tripExpenses}
+                expenses={tagScopedExpenses}
                 currency={currency}
                 tripStartDate={tripStartDate}
                 tripEndDate={tripEndDate}
@@ -280,6 +316,89 @@ export function ReceiptsSection({
               </div>
             </div>
           )}
+
+          {/* Activity / Sub-event Tag Filter Strip */}
+          {tripExpenses.length > 0 && tagBreakdown.length > 0 && (
+            <div
+              className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100"
+              data-testid="tag-filter-bar"
+            >
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Filter receipts by activity tag"
+              >
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 mr-1">
+                  <Tag className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  <span>Activities</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTagFilter(null)}
+                  aria-pressed={tagFilter === null}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    tagFilter === null
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  All
+                </button>
+                {tagBreakdown.map((item) => {
+                  const isActive =
+                    tagFilter !== null &&
+                    tagFilter.toLowerCase() === item.tag.toLowerCase();
+                  return (
+                    <button
+                      key={item.tag}
+                      type="button"
+                      onClick={() => setTagFilter(isActive ? null : item.tag)}
+                      aria-pressed={isActive}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        isActive
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
+                      }`}
+                    >
+                      <span>{item.tag}</span>
+                      <span
+                        className={`tabular-nums ${
+                          isActive ? 'text-blue-100' : 'text-slate-400'
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeTagSummary && (
+                <div
+                  className="flex items-center gap-2 text-xs text-slate-600 tabular-nums shrink-0"
+                  data-testid="active-tag-summary"
+                >
+                  <span>
+                    {activeTagSummary.tag}:{' '}
+                    <span className="font-mono font-semibold text-slate-900">
+                      {formatMinorUnits(activeTagSummary.totalMinor, currency)}
+                    </span>{' '}
+                    ({activeTagSummary.count}{' '}
+                    {activeTagSummary.count === 1 ? 'receipt' : 'receipts'})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTagFilter(null)}
+                    aria-label={`Clear tag filter '${activeTagSummary.tag}'`}
+                    className="inline-flex items-center gap-0.5 font-medium text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                  >
+                    <span>Clear</span>
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Receipts List */}
@@ -311,6 +430,7 @@ export function ReceiptsSection({
               type="button"
               onClick={() => {
                 setCategoryFilter('all');
+                setTagFilter(null);
                 setSelectedDate(null);
                 setSearchQuery('');
               }}
@@ -376,6 +496,39 @@ export function ReceiptsSection({
                           )}
                         <span aria-hidden="true">·</span>
                         <span>{exp.date}</span>
+                        {exp.tags && exp.tags.length > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                              {exp.tags.map((tag, idx) => {
+                                const isActive =
+                                  tagFilter !== null &&
+                                  tagFilter.toLowerCase() === tag.toLowerCase();
+                                return (
+                                  <span key={tag} className="inline-flex items-center gap-1.5">
+                                    {idx > 0 && (
+                                      <span aria-hidden="true" className="text-slate-300">
+                                        /
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setTagFilter(isActive ? null : tag)}
+                                      aria-label={`Filter by tag '${tag}'`}
+                                      className={`transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded ${
+                                        isActive
+                                          ? 'font-semibold text-blue-700'
+                                          : 'font-medium text-slate-600 hover:text-blue-700'
+                                      }`}
+                                    >
+                                      #{tag}
+                                    </button>
+                                  </span>
+                                );
+                              })}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

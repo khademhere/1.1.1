@@ -30,6 +30,7 @@ import {
   computeTripSpendMinor,
   type DailySpendBaseline,
 } from './utils/settlement';
+import { collectTripTags } from './utils/tags';
 
 const STORAGE_KEY = 'wayfare-split:trip-v1';
 const DAILY_SNAPSHOT_KEY = 'wayfare-split:daily-snapshot-v1';
@@ -197,6 +198,11 @@ export default function App() {
   }, [trip.startDate, trip.endDate, trip.expenses, todayStr]);
 
   const recurringExpenses = trip.recurringExpenses ?? [];
+
+  const availableTags = useMemo(
+    () => collectTripTags(trip.expenses, recurringExpenses),
+    [trip.expenses, recurringExpenses],
+  );
 
   const handleOpenAddExpense = () => {
     setEditingExpense(null);
@@ -566,6 +572,7 @@ export default function App() {
         tripEndDate={tripDates.endDate}
         friends={trip.friends}
         currency={trip.currency}
+        availableTags={availableTags}
         autoStartCamera={autoStartCamera}
         onClose={() => {
           setModalOpen(false);

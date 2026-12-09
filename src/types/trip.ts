@@ -36,6 +36,7 @@ export interface Expense {
   recurringFrequency?: RecurrenceFrequency;
   recurringOccurrence?: number;
   recurringTotal?: number;
+  tags?: string[];
 }
 
 export interface RecurringExpense {
@@ -54,6 +55,7 @@ export interface RecurringExpense {
   originalCurrency?: CurrencyCode;
   originalAmountMinor?: number;
   exchangeRate?: number;
+  tags?: string[];
 }
 
 export interface TripState {
@@ -92,4 +94,10 @@ export interface CategorySummary {
   totalMinor: number;
   count: number;
   percent: number;
+}
+
+export interface TagSummary {
+  tag: string;
+  totalMinor: number;
+  count: number;
 }

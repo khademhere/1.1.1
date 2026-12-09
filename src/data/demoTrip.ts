@@ -16,6 +16,7 @@ export function createDemoTrip(): TripState {
       participantIds: ['f-maya', 'f-liam', 'f-priya', 'f-noah'],
       splitMode: 'equal',
       active: true,
+      tags: ['Trip Essentials'],
     },
   ];
 
@@ -29,6 +30,7 @@ export function createDemoTrip(): TripState {
       participantIds: ['f-maya', 'f-liam', 'f-priya', 'f-noah'],
       splitMode: 'equal',
       date: '2026-11-14',
+      tags: ['Kyoto Stay'],
     },
     {
       id: 'exp-2',
@@ -39,6 +41,7 @@ export function createDemoTrip(): TripState {
       participantIds: ['f-maya', 'f-liam', 'f-priya', 'f-noah'],
       splitMode: 'equal',
       date: '2026-11-14',
+      tags: ['Kyoto Stay'],
     },
     {
       id: 'exp-3',
@@ -49,6 +52,7 @@ export function createDemoTrip(): TripState {
       participantIds: ['f-maya', 'f-liam', 'f-priya', 'f-noah'],
       splitMode: 'equal',
       date: '2026-11-15',
+      tags: ['Dinner Parties'],
     },
     {
       id: 'exp-4',
@@ -59,6 +63,7 @@ export function createDemoTrip(): TripState {
       participantIds: ['f-maya', 'f-liam', 'f-priya', 'f-noah'],
       splitMode: 'equal',
       date: '2026-11-16',
+      tags: ['Hakone Weekend'],
     },
     {
       id: 'exp-5',
@@ -69,6 +74,7 @@ export function createDemoTrip(): TripState {
       participantIds: ['f-maya', 'f-liam', 'f-priya'],
       splitMode: 'equal',
       date: '2026-11-16',
+      tags: ['Excursions'],
     },
     {
       id: 'exp-6',
@@ -79,6 +85,7 @@ export function createDemoTrip(): TripState {
       participantIds: ['f-maya', 'f-liam', 'f-priya', 'f-noah'],
       splitMode: 'equal',
       date: '2026-11-17',
+      tags: ['Excursions', 'Hakone Weekend'],
     },
   ];
 

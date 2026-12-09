@@ -34,6 +34,7 @@ export function buildExpensesCsv(trip: TripState): string {
     'Type',
     'Description',
     'Category',
+    'Tags',
     'Paid By',
     'Currency',
     'Amount',
@@ -64,11 +65,14 @@ export function buildExpensesCsv(trip: TripState): string {
           ? 'Recurring (Monthly)'
           : 'Expense';
 
+    const tagText = !exp.isSettlement && exp.tags?.length ? exp.tags.join('; ') : '';
+
     const rowFields = [
       escapeCsvField(exp.date),
       escapeCsvField(typeLabel),
       escapeCsvField(exp.description),
       escapeCsvField(exp.isSettlement ? 'Settlement' : CATEGORY_LABELS[exp.category]),
+      escapeCsvField(tagText),
       escapeCsvField(payerName),
       escapeCsvField(trip.currency),
       escapeCsvField(formatMinorUnitsInput(exp.amountMinor, trip.currency), false),

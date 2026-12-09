@@ -38,6 +38,7 @@ test('buildExpensesCsv exports headers, expenses, settlements, and exact per-per
         participantIds: ['f1', 'f2', 'f3'],
         splitMode: 'equal',
         date: '2026-11-18',
+        tags: ['Excursions', 'Lake Stay'],
       },
       {
         id: 's1',
@@ -58,15 +59,15 @@ test('buildExpensesCsv exports headers, expenses, settlements, and exact per-per
   assert.equal(lines.length, 3);
   assert.equal(
     lines[0],
-    'Date,Type,Description,Category,Paid By,Currency,Amount,Split Mode,Participants,Maya Share,Liam Share,Priya Share',
+    'Date,Type,Description,Category,Tags,Paid By,Currency,Amount,Split Mode,Participants,Maya Share,Liam Share,Priya Share',
   );
   // Sorted descending by date: settlement 2026-11-19 first, then cabin 2026-11-18
   assert.equal(
     lines[1],
-    '2026-11-19,Settlement,Settlement: Liam -> Maya,Settlement,Liam,USD,33.33,Equal,Maya,33.33,0.00,0.00',
+    '2026-11-19,Settlement,Settlement: Liam -> Maya,Settlement,,Liam,USD,33.33,Equal,Maya,33.33,0.00,0.00',
   );
   assert.equal(
     lines[2],
-    '2026-11-18,Expense,"Cabin, Lake View",Lodging,Maya,USD,100.00,Equal,Maya; Liam; Priya,33.34,33.33,33.33',
+    '2026-11-18,Expense,"Cabin, Lake View",Lodging,Excursions; Lake Stay,Maya,USD,100.00,Equal,Maya; Liam; Priya,33.34,33.33,33.33',
   );
 });

@@ -228,6 +228,7 @@ export function syncRecurringExpenses(
         recurringFrequency: rule.frequency,
         recurringOccurrence: occurrenceNumber,
         recurringTotal: totalCount,
+        tags: rule.tags && rule.tags.length > 0 ? [...rule.tags] : undefined,
       });
     });
   }

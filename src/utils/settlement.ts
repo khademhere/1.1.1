@@ -272,17 +272,25 @@ export function filterTripExpenses(
   friends: Friend[],
   categoryFilter: 'all' | ExpenseCategory,
   searchQuery: string,
+  tagFilter: string | null = null,
 ): Expense[] {
   const friendMap = new Map<string, string>();
   for (const f of friends) {
     friendMap.set(f.id, f.name);
   }
 
+  const normalizedTagFilter = tagFilter ? tagFilter.trim().toLowerCase() : null;
   const query = searchQuery.trim().toLowerCase();
   return tripExpenses.filter((exp) => {
     if (exp.isSettlement) return false;
     if (categoryFilter !== 'all' && exp.category !== categoryFilter) {
       return false;
+    }
+    if (normalizedTagFilter) {
+      const hasTag = (exp.tags ?? []).some(
+        (tag) => tag.trim().toLowerCase() === normalizedTagFilter,
+      );
+      if (!hasTag) return false;
     }
     if (!query) return true;
 
@@ -290,6 +298,9 @@ export function filterTripExpenses(
     const catLabel = CATEGORY_LABELS[exp.category].toLowerCase();
     const participantMatch = exp.participantIds.some((id) =>
       (friendMap.get(id) ?? '').toLowerCase().includes(query),
+    );
+    const tagMatch = (exp.tags ?? []).some((tag) =>
+      tag.toLowerCase().includes(query),
     );
 
     const recurrenceText = exp.recurringFrequency
@@ -301,7 +312,8 @@ export function filterTripExpenses(
       payerName.includes(query) ||
       catLabel.includes(query) ||
       recurrenceText.includes(query) ||
-      participantMatch
+      participantMatch ||
+      tagMatch
     );
   });
 }

@@ -1,4 +1,4 @@
-import { RefreshCw, Repeat, X } from 'lucide-react';
+import { Plus, RefreshCw, Repeat, Tag, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {
   CurrencyCode,
@@ -35,6 +35,11 @@ import {
   previewRecurringSchedule,
 } from '../utils/recurring';
 import { CATEGORY_LABELS, CATEGORY_ORDER } from '../utils/settlement';
+import {
+  DEFAULT_TAG_SUGGESTIONS,
+  normalizeTagList,
+  parseCommaSeparatedTags,
+} from '../utils/tags';
 import { ReceiptScannerPanel } from './ReceiptScannerPanel';
 
 type ExpenseSchedule = 'once' | RecurrenceFrequency;
@@ -48,6 +53,7 @@ interface ExpenseModalProps {
   tripEndDate: string;
   friends: Friend[];
   currency: CurrencyCode;
+  availableTags?: string[];
   autoStartCamera?: boolean;
   onClose: () => void;
   onSave: (expenseData: Omit<Expense, 'id'>, existingId?: string) => void;
@@ -66,6 +72,7 @@ export function ExpenseModal({
   tripEndDate,
   friends,
   currency,
+  availableTags = [],
   autoStartCamera = false,
   onClose,
   onSave,
@@ -90,6 +97,8 @@ export function ExpenseModal({
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [splitMode, setSplitMode] = useState<SplitMode>('equal');
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const receiptCurrencyConfig = getCurrencyConfig(receiptCurrency);
@@ -152,6 +161,7 @@ export function ExpenseModal({
               : '0.00';
       }
       setCustomInputs(initialCustom);
+      setTags(normalizeTagList(source.tags));
     } else {
       const today = new Date().toISOString().slice(0, 10);
       setSchedule(initialSchedule);
@@ -170,7 +180,9 @@ export function ExpenseModal({
         blankCustom[f.id] = baseCurrencyConfig.decimals === 0 ? '0' : '0.00';
       }
       setCustomInputs(blankCustom);
+      setTags([]);
     }
+    setTagInput('');
     setSuggestedRate(null);
     setRateError(null);
     setError(null);
@@ -289,7 +301,31 @@ export function ExpenseModal({
     [tripStartDate, tripEndDate],
   );
 
+  const quickTagSuggestions = useMemo(() => {
+    const selectedKeys = new Set(tags.map((t) => t.toLowerCase()));
+    const merged = normalizeTagList([...availableTags, ...DEFAULT_TAG_SUGGESTIONS]);
+    return merged.filter((t) => !selectedKeys.has(t.toLowerCase())).slice(0, 6);
+  }, [availableTags, tags]);
+
   if (!isOpen) return null;
+
+  const commitPendingTagInput = () => {
+    const parsed = parseCommaSeparatedTags(tagInput);
+    if (parsed.length === 0) return;
+    setTags((prev) => normalizeTagList([...prev, ...parsed]));
+    setTagInput('');
+  };
+
+  const handleAddTag = (rawTag: string) => {
+    const parsed = parseCommaSeparatedTags(rawTag);
+    if (parsed.length === 0) return;
+    setTags((prev) => normalizeTagList([...prev, ...parsed]));
+  };
+
+  const handleRemoveTag = (tagToRemove: string) => {
+    const target = tagToRemove.toLowerCase();
+    setTags((prev) => prev.filter((t) => t.toLowerCase() !== target));
+  };
 
   const toggleParticipant = (id: string) => {
     setParticipantIds((prev) =>
@@ -384,6 +420,11 @@ export function ExpenseModal({
       }
     }
 
+    const finalTags = normalizeTagList([
+      ...tags,
+      ...parseCommaSeparatedTags(tagInput),
+    ]);
+
     if (schedule !== 'once') {
       const customStart =
         date && date > tripStartDate ? date : undefined;
@@ -403,6 +444,7 @@ export function ExpenseModal({
           originalAmountMinor: isForeignCurrency ? foreignAmountMinor : undefined,
           exchangeRate:
             isForeignCurrency && parsedExchangeRate ? parsedExchangeRate : undefined,
+          tags: finalTags.length > 0 ? finalTags : undefined,
         },
         editingRecurring?.id,
       );
@@ -424,6 +466,7 @@ export function ExpenseModal({
         originalAmountMinor: isForeignCurrency ? foreignAmountMinor : undefined,
         exchangeRate:
           isForeignCurrency && parsedExchangeRate ? parsedExchangeRate : undefined,
+        tags: finalTags.length > 0 ? finalTags : undefined,
       },
       editingExpense?.id,
     );
@@ -790,6 +833,86 @@ export function ExpenseModal({
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* Activity / Sub-event Tags */}
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="expense-tags-input" className="block text-xs font-medium text-slate-700">
+                Activity tags <span className="font-normal text-slate-400">(optional)</span>
+              </label>
+              {tags.length > 0 && (
+                <span className="text-xs text-slate-400 tabular-nums">
+                  {tags.length} {tags.length === 1 ? 'tag' : 'tags'}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-1 flex items-center gap-2">
+              <div className="relative flex-1">
+                <Tag
+                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  id="expense-tags-input"
+                  type="text"
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      commitPendingTagInput();
+                    }
+                  }}
+                  placeholder="e.g. Excursions, Dinner Parties"
+                  maxLength={40}
+                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={commitPendingTagInput}
+                disabled={!tagInput.trim()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <Plus className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                <span>Add Tag</span>
+              </button>
+            </div>
+
+            {tags.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="modal-selected-tags">
+                {tags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => handleRemoveTag(tag)}
+                    aria-label={`Remove tag '${tag}'`}
+                    className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-2 py-1 text-xs font-medium text-blue-800 transition-colors hover:bg-blue-100 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <span>{tag}</span>
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {quickTagSuggestions.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-slate-400">Quick add:</span>
+                {quickTagSuggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => handleAddTag(suggestion)}
+                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    + {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Participants & Split Mode */}
