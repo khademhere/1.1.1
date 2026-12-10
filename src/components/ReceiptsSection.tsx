@@ -186,7 +186,99 @@ export function ReceiptsSection({
   };
 
   return (
-    <section id="receipts" className="scroll-mt-20 space-y-6">
+    <section id="receipts" className="scroll-mt-20 space-y-4">
+      {/* Tag Filter Bar above the Shared Receipts card */}
+      {tripExpenses.length > 0 && tagBreakdown.length > 0 && (
+        <div
+          className="rounded-xl border border-slate-200 bg-white px-4 py-3"
+          data-testid="tag-filter-bar"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Filter receipts by activity tag"
+            >
+              <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <Tag className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <span>Activities</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setTagFilter(null)}
+                aria-pressed={tagFilter === null}
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  tagFilter === null
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                }`}
+              >
+                <span>All</span>
+                <span
+                  className={`tabular-nums ${
+                    tagFilter === null ? 'text-slate-300' : 'text-slate-400'
+                  }`}
+                >
+                  {tripExpenses.length}
+                </span>
+              </button>
+              {tagBreakdown.map((item) => {
+                const isActive =
+                  tagFilter !== null &&
+                  tagFilter.toLowerCase() === item.tag.toLowerCase();
+                return (
+                  <button
+                    key={item.tag}
+                    type="button"
+                    onClick={() => setTagFilter(isActive ? null : item.tag)}
+                    aria-pressed={isActive}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      isActive
+                        ? 'bg-blue-700 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
+                    }`}
+                  >
+                    <span>{item.tag}</span>
+                    <span
+                      className={`tabular-nums ${
+                        isActive ? 'text-blue-100' : 'text-slate-500'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeTagSummary && (
+              <div
+                className="flex items-center gap-2.5 text-xs text-slate-600 tabular-nums shrink-0"
+                data-testid="active-tag-summary"
+              >
+                <span>
+                  {activeTagSummary.tag}:{' '}
+                  <span className="font-mono font-semibold text-slate-900">
+                    {formatMinorUnits(activeTagSummary.totalMinor, currency)}
+                  </span>{' '}
+                  ({activeTagSummary.count}{' '}
+                  {activeTagSummary.count === 1 ? 'receipt' : 'receipts'})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTagFilter(null)}
+                  aria-label={`Clear tag filter '${activeTagSummary.tag}'`}
+                  className="inline-flex items-center gap-0.5 rounded font-medium text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <span>Clear</span>
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="rounded-xl border border-slate-200 bg-white">
         {/* Header & Category Breakdown */}
         <div className="border-b border-slate-200 p-5">
@@ -317,88 +409,6 @@ export function ReceiptsSection({
             </div>
           )}
 
-          {/* Activity / Sub-event Tag Filter Strip */}
-          {tripExpenses.length > 0 && tagBreakdown.length > 0 && (
-            <div
-              className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100"
-              data-testid="tag-filter-bar"
-            >
-              <div
-                className="flex flex-wrap items-center gap-1.5"
-                role="group"
-                aria-label="Filter receipts by activity tag"
-              >
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 mr-1">
-                  <Tag className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                  <span>Activities</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setTagFilter(null)}
-                  aria-pressed={tagFilter === null}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                    tagFilter === null
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  All
-                </button>
-                {tagBreakdown.map((item) => {
-                  const isActive =
-                    tagFilter !== null &&
-                    tagFilter.toLowerCase() === item.tag.toLowerCase();
-                  return (
-                    <button
-                      key={item.tag}
-                      type="button"
-                      onClick={() => setTagFilter(isActive ? null : item.tag)}
-                      aria-pressed={isActive}
-                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                        isActive
-                          ? 'bg-blue-700 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
-                      }`}
-                    >
-                      <span>{item.tag}</span>
-                      <span
-                        className={`tabular-nums ${
-                          isActive ? 'text-blue-100' : 'text-slate-400'
-                        }`}
-                      >
-                        {item.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {activeTagSummary && (
-                <div
-                  className="flex items-center gap-2 text-xs text-slate-600 tabular-nums shrink-0"
-                  data-testid="active-tag-summary"
-                >
-                  <span>
-                    {activeTagSummary.tag}:{' '}
-                    <span className="font-mono font-semibold text-slate-900">
-                      {formatMinorUnits(activeTagSummary.totalMinor, currency)}
-                    </span>{' '}
-                    ({activeTagSummary.count}{' '}
-                    {activeTagSummary.count === 1 ? 'receipt' : 'receipts'})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setTagFilter(null)}
-                    aria-label={`Clear tag filter '${activeTagSummary.tag}'`}
-                    className="inline-flex items-center gap-0.5 font-medium text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-                  >
-                    <span>Clear</span>
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Receipts List */}
