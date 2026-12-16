@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Calendar,
   Check,
   Minus,
@@ -35,6 +36,7 @@ interface TripHeaderProps {
   onUpdateTripName: (name: string) => void;
   onUpdateTripDates: (startDate: string, endDate: string) => void;
   onChangeCurrency: (currency: CurrencyCode) => void;
+  onOpenConverter: () => void;
   onResetDemo: () => void;
   onStartBlank: () => void;
 }
@@ -52,6 +54,7 @@ export function TripHeader({
   onUpdateTripName,
   onUpdateTripDates,
   onChangeCurrency,
+  onOpenConverter,
   onResetDemo,
   onStartBlank,
 }: TripHeaderProps) {
@@ -231,6 +234,16 @@ export function TripHeader({
               ))}
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenConverter}
+            data-testid="open-currency-converter"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+            <span>FX Converter</span>
+          </button>
 
           <div className="flex items-center gap-2">
             <button

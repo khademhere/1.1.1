@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   convertAmountToBaseMinor,
+  convertLiveAmount,
+  fetchLiveRatesTable,
   fetchSuggestedExchangeRate,
+  formatConvertedCurrencyValue,
   formatExchangeRate,
   parseExchangeRate,
 } from './exchangeRate';
@@ -21,6 +24,17 @@ test('convertAmountToBaseMinor converts foreign amounts to exact base minor unit
   assert.equal(convertAmountToBaseMinor('', 'JPY', 'USD', 0.0062), null);
   assert.equal(convertAmountToBaseMinor('0', 'JPY', 'USD', 0.0062), null);
   assert.equal(convertAmountToBaseMinor('100', 'JPY', 'USD', 0), null);
+});
+
+test('convertLiveAmount and formatConvertedCurrencyValue format decimals accurately', () => {
+  assert.equal(convertLiveAmount('100', 154.6, 0), 15460);
+  assert.equal(convertLiveAmount('1000', 0.00645, 2), 6.45);
+  assert.equal(convertLiveAmount('0', 1.1, 2), 0);
+  assert.equal(convertLiveAmount('abc', 1.1, 2), null);
+
+  assert.equal(formatConvertedCurrencyValue(15460, 'JPY'), '¥15,460');
+  assert.equal(formatConvertedCurrencyValue(6.45, 'USD'), '$6.45');
+  assert.equal(formatConvertedCurrencyValue(92.1, 'EUR'), '€92.10');
 });
 
 test('formatExchangeRate and parseExchangeRate handle small and standard rates', () => {
@@ -56,6 +70,36 @@ test('fetchSuggestedExchangeRate queries Frankfurter API and parses rate cleanly
   assert.equal(result.rate, 0.0062679);
   assert.equal(result.date, '2026-11-27');
   assert.equal(result.source, 'Frankfurter (ECB)');
+});
+
+test('fetchLiveRatesTable fetches multi-currency rates and preserves parity for base currency', async () => {
+  let requestedUrl = '';
+  const mockFetch: typeof fetch = async (input) => {
+    requestedUrl = String(input);
+    return new Response(
+      JSON.stringify({
+        amount: 1,
+        base: 'USD',
+        date: '2026-12-15',
+        rates: { EUR: 0.921, JPY: 154.4, GBP: 0.788 },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  };
+
+  const table = await fetchLiveRatesTable('USD', ['USD', 'EUR', 'JPY', 'GBP'], {
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(
+    requestedUrl,
+    'https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR%2CJPY%2CGBP',
+  );
+  assert.equal(table.base, 'USD');
+  assert.equal(table.date, '2026-12-15');
+  assert.equal(table.rates.USD, 1);
+  assert.equal(table.rates.EUR, 0.921);
+  assert.equal(table.rates.JPY, 154.4);
 });
 
 test('fetchSuggestedExchangeRate surfaces descriptive error when API fails', async () => {

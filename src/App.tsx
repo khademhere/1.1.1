@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BalancesPanel } from './components/BalancesPanel';
+import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ExpenseModal } from './components/ExpenseModal';
 import { ReceiptsSection } from './components/ReceiptsSection';
 import { RecurringExpensesPanel } from './components/RecurringExpensesPanel';
@@ -124,6 +125,7 @@ function loadInitialTrip(): TripState {
 export default function App() {
   const [trip, setTrip] = useState<TripState>(loadInitialTrip);
   const [modalOpen, setModalOpen] = useState(false);
+  const [converterOpen, setConverterOpen] = useState(false);
   const [autoStartCamera, setAutoStartCamera] = useState(false);
   const [initialSchedule, setInitialSchedule] = useState<'once' | RecurrenceFrequency>('once');
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -534,6 +536,7 @@ export default function App() {
           onUpdateTripName={handleUpdateTripName}
           onUpdateTripDates={handleUpdateTripDates}
           onChangeCurrency={handleChangeCurrency}
+          onOpenConverter={() => setConverterOpen(true)}
           onResetDemo={handleResetDemo}
           onStartBlank={handleStartBlank}
         />
@@ -608,6 +611,12 @@ export default function App() {
         }}
         onSave={handleSaveExpense}
         onSaveRecurring={handleSaveRecurring}
+      />
+
+      <CurrencyConverterModal
+        isOpen={converterOpen}
+        tripCurrency={trip.currency}
+        onClose={() => setConverterOpen(false)}
       />
     </div>
   );
