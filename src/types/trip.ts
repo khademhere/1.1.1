@@ -47,6 +47,9 @@ export interface Expense {
   tags?: string[];
   comments?: ExpenseComment[];
   photoDataUrl?: string;
+  settlementMethod?: string;
+  settlementReference?: string;
+  settlementNote?: string;
 }
 
 export interface RecurringExpense {

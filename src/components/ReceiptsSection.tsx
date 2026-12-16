@@ -4,6 +4,7 @@ import {
   CarFront,
   Check,
   Download,
+  FilePlus2,
   MessageSquare,
   Pencil,
   Plus,
@@ -31,6 +32,7 @@ import {
   filterTripExpenses,
 } from '../utils/settlement';
 import { computeTagBreakdown } from '../utils/tags';
+import { buildProofDownloadFilename } from '../utils/settlementProof';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { DailySpendBarChart } from './DailySpendBarChart';
 import { ReceiptCommentsThread } from './ReceiptCommentsThread';
@@ -48,6 +50,7 @@ interface ReceiptsSectionProps {
   onDeleteExpense: (expenseId: string) => void;
   onAddComment: (expenseId: string, authorId: string, body: string) => void;
   onDeleteComment: (expenseId: string, commentId: string) => void;
+  onEditSettlementProof?: (settlement: Expense) => void;
   onExportCsv: () => void;
 }
 
@@ -71,6 +74,7 @@ export function ReceiptsSection({
   onDeleteExpense,
   onAddComment,
   onDeleteComment,
+  onEditSettlementProof,
   onExportCsv,
 }: ReceiptsSectionProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
@@ -696,26 +700,93 @@ export function ReceiptsSection({
               return (
                 <li
                   key={s.id}
-                  className="flex items-center justify-between gap-4 px-5 py-3 text-sm"
+                  className="flex flex-col gap-2.5 px-5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4"
                 >
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-800">
-                      {payer} paid {recipient}
-                    </p>
-                    <p className="text-xs text-slate-500">Settled · {s.date}</p>
+                  <div className="flex min-w-0 items-start gap-3">
+                    {s.photoDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewPhotoExpense(s)}
+                        aria-label={`View payment proof for '${payer} paid ${recipient}'`}
+                        title="View payment proof"
+                        data-testid="settlement-proof-thumbnail"
+                        className="mt-0.5 h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 transition-shadow hover:ring-2 hover:ring-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <img
+                          src={s.photoDataUrl}
+                          alt={`Payment proof for ${payer} paid ${recipient}`}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      </button>
+                    )}
+
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-800">
+                        {payer} paid {recipient}
+                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
+                        <span>Settled</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{s.date}</span>
+                        {s.settlementMethod && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{s.settlementMethod}</span>
+                          </>
+                        )}
+                        {s.settlementReference && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums">
+                              Ref {s.settlementReference}
+                            </span>
+                          </>
+                        )}
+                        {s.settlementNote && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate max-w-[14rem]">{s.settlementNote}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-3 shrink-0">
                     <span className="font-mono font-semibold text-emerald-700 tabular-nums">
                       {formatMinorUnits(s.amountMinor, currency)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteExpense(s.id)}
-                      aria-label={`Undo settlement '${payer} paid ${recipient}'`}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      {onEditSettlementProof && (
+                        <button
+                          type="button"
+                          onClick={() => onEditSettlementProof(s)}
+                          aria-label={
+                            s.photoDataUrl
+                              ? `Update payment proof for '${payer} paid ${recipient}'`
+                              : `Attach or generate proof for '${payer} paid ${recipient}'`
+                          }
+                          title={
+                            s.photoDataUrl
+                              ? 'Update payment proof'
+                              : 'Attach or generate payment proof'
+                          }
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        >
+                          <FilePlus2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                          <span>{s.photoDataUrl ? 'Proof' : 'Add Proof'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onDeleteExpense(s.id)}
+                        aria-label={`Undo settlement '${payer} paid ${recipient}'`}
+                        title="Undo settlement"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 </li>
               );
@@ -747,18 +818,46 @@ export function ReceiptsSection({
                   {previewPhotoExpense.description}
                 </h3>
                 <p className="text-xs text-slate-500 tabular-nums">
-                  {CATEGORY_LABELS[previewPhotoExpense.category]} · {previewPhotoExpense.date} ·{' '}
-                  {formatMinorUnits(previewPhotoExpense.amountMinor, currency)}
+                  {previewPhotoExpense.isSettlement
+                    ? [
+                        'Settlement Proof',
+                        previewPhotoExpense.date,
+                        previewPhotoExpense.settlementMethod,
+                        previewPhotoExpense.settlementReference,
+                        formatMinorUnits(previewPhotoExpense.amountMinor, currency),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : `${CATEGORY_LABELS[previewPhotoExpense.category]} · ${previewPhotoExpense.date} · ${formatMinorUnits(previewPhotoExpense.amountMinor, currency)}`}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setPreviewPhotoExpense(null)}
-                aria-label="Close photo preview"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <a
+                  href={previewPhotoExpense.photoDataUrl}
+                  download={
+                    previewPhotoExpense.isSettlement
+                      ? buildProofDownloadFilename(
+                          friendMap.get(previewPhotoExpense.paidById) ?? 'payer',
+                          friendMap.get(previewPhotoExpense.participantIds[0]) ?? 'recipient',
+                          previewPhotoExpense.date,
+                        )
+                      : `receipt-${previewPhotoExpense.date}.jpg`
+                  }
+                  aria-label="Download image"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Download</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPhotoExpense(null)}
+                  aria-label="Close photo preview"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
             <div className="bg-slate-950/5 p-4 flex items-center justify-center">
               <img

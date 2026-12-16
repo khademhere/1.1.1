@@ -4,6 +4,12 @@ import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ExpenseModal } from './components/ExpenseModal';
 import { ReceiptsSection } from './components/ReceiptsSection';
 import { RecurringExpensesPanel } from './components/RecurringExpensesPanel';
+import {
+  SettlementPaymentModal,
+  buildTargetFromTransfer,
+  type SettlementConfirmPayload,
+  type SettlementModalTarget,
+} from './components/SettlementPaymentModal';
 import { TopBar } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
 import { TripHeader } from './components/TripHeader';
@@ -35,6 +41,7 @@ import {
   computeTripSpendMinor,
   type DailySpendBaseline,
 } from './utils/settlement';
+import { buildSettlementDescription } from './utils/settlementProof';
 import { collectTripTags } from './utils/tags';
 
 const STORAGE_KEY = 'wayfare-split:trip-v1';
@@ -130,6 +137,8 @@ export default function App() {
   const [initialSchedule, setInitialSchedule] = useState<'once' | RecurrenceFrequency>('once');
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [editingRecurring, setEditingRecurring] = useState<RecurringExpense | null>(null);
+  const [settlementModalTarget, setSettlementModalTarget] =
+    useState<SettlementModalTarget | null>(null);
   const todayStr = getLocalDateString();
   const [previousBaseline] = useState<DailySpendBaseline | null>(() =>
     loadPreviousDayBaseline(todayStr),
@@ -444,25 +453,86 @@ export default function App() {
   };
 
   const handleMarkPaid = (transfer: Transfer) => {
+    setSettlementModalTarget(buildTargetFromTransfer(transfer, getLocalDateString()));
+  };
+
+  const handleEditSettlementProof = (settlement: Expense) => {
+    const payerName =
+      trip.friends.find((f) => f.id === settlement.paidById)?.name ?? 'Traveler';
+    const recipientId = settlement.participantIds[0] ?? '';
+    const recipientName =
+      trip.friends.find((f) => f.id === recipientId)?.name ?? 'Recipient';
+    setSettlementModalTarget({
+      mode: 'edit-proof',
+      expenseId: settlement.id,
+      fromId: settlement.paidById,
+      fromName: payerName,
+      toId: recipientId,
+      toName: recipientName,
+      amountMinor: settlement.amountMinor,
+      initialDate: settlement.date,
+      initialMethod: settlement.settlementMethod,
+      initialReferenceId: settlement.settlementReference,
+      initialNote: settlement.settlementNote,
+      initialPhotoDataUrl: settlement.photoDataUrl,
+    });
+  };
+
+  const handleConfirmSettlementPayment = (
+    target: SettlementModalTarget,
+    payload: SettlementConfirmPayload,
+  ) => {
+    if (target.mode === 'edit-proof' && target.expenseId) {
+      setTrip((prev) => ({
+        ...prev,
+        expenses: prev.expenses.map((exp) =>
+          exp.id === target.expenseId
+            ? {
+                ...exp,
+                description: buildSettlementDescription(
+                  target.fromName,
+                  target.toName,
+                  payload.method,
+                ),
+                settlementMethod: payload.method,
+                settlementReference: payload.referenceId,
+                settlementNote: payload.note,
+                photoDataUrl: payload.photoDataUrl,
+              }
+            : exp,
+        ),
+      }));
+      setSettlementModalTarget(null);
+      return;
+    }
+
     const id = `settle-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const today = new Date().toISOString().slice(0, 10);
     setTrip((prev) => ({
       ...prev,
       expenses: [
         {
           id,
-          description: `Settlement: ${transfer.fromName} → ${transfer.toName}`,
-          amountMinor: transfer.amountMinor,
+          description: buildSettlementDescription(
+            target.fromName,
+            target.toName,
+            payload.method,
+          ),
+          amountMinor: target.amountMinor,
           category: 'other',
-          paidById: transfer.fromId,
-          participantIds: [transfer.toId],
+          paidById: target.fromId,
+          participantIds: [target.toId],
           splitMode: 'equal',
-          date: today,
+          date: payload.date,
           isSettlement: true,
+          settlementMethod: payload.method,
+          settlementReference: payload.referenceId,
+          settlementNote: payload.note,
+          photoDataUrl: payload.photoDataUrl,
         },
         ...prev.expenses,
       ],
     }));
+    setSettlementModalTarget(null);
   };
 
   const handleUpdateTripName = (tripName: string) => {
@@ -556,6 +626,7 @@ export default function App() {
               onDeleteExpense={handleDeleteExpense}
               onAddComment={handleAddComment}
               onDeleteComment={handleDeleteComment}
+              onEditSettlementProof={handleEditSettlementProof}
               onExportCsv={handleExportCsv}
             />
           </div>
@@ -617,6 +688,14 @@ export default function App() {
         isOpen={converterOpen}
         tripCurrency={trip.currency}
         onClose={() => setConverterOpen(false)}
+      />
+
+      <SettlementPaymentModal
+        target={settlementModalTarget}
+        tripName={trip.tripName}
+        currency={trip.currency}
+        onClose={() => setSettlementModalTarget(null)}
+        onConfirm={handleConfirmSettlementPayment}
       />
     </div>
   );
