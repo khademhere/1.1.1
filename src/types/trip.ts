@@ -46,6 +46,7 @@ export interface Expense {
   recurringTotal?: number;
   tags?: string[];
   comments?: ExpenseComment[];
+  photoDataUrl?: string;
 }
 
 export interface RecurringExpense {
@@ -65,6 +66,7 @@ export interface RecurringExpense {
   originalAmountMinor?: number;
   exchangeRate?: number;
   tags?: string[];
+  photoDataUrl?: string;
 }
 
 export interface TripState {

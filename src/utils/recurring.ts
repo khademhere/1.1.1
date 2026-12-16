@@ -239,6 +239,7 @@ export function syncRecurringExpenses(
         recurringTotal: totalCount,
         tags: rule.tags && rule.tags.length > 0 ? [...rule.tags] : undefined,
         comments: preservedComments ? [...preservedComments] : undefined,
+        photoDataUrl: rule.photoDataUrl,
       });
     });
   }

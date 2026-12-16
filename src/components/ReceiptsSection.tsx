@@ -79,6 +79,7 @@ export function ReceiptsSection({
   const [searchQuery, setSearchQuery] = useState('');
   const [exported, setExported] = useState(false);
   const [expandedCommentIds, setExpandedCommentIds] = useState<Record<string, boolean>>({});
+  const [previewPhotoExpense, setPreviewPhotoExpense] = useState<Expense | null>(null);
 
   const toggleCommentThread = (expenseId: string) => {
     setExpandedCommentIds((prev) => ({
@@ -86,6 +87,17 @@ export function ReceiptsSection({
       [expenseId]: !prev[expenseId],
     }));
   };
+
+  useEffect(() => {
+    if (!previewPhotoExpense) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewPhotoExpense(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewPhotoExpense]);
 
   const friendMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -477,9 +489,26 @@ export function ReceiptsSection({
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-start gap-3.5">
-                      <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </div>
+                      {exp.photoDataUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewPhotoExpense(exp)}
+                          aria-label={`View photo for '${exp.description}'`}
+                          title="View attached photo"
+                          className="mt-0.5 h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 transition-shadow hover:ring-2 hover:ring-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        >
+                          <img
+                            src={exp.photoDataUrl}
+                            alt={`Item photo for ${exp.description}`}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
+                      ) : (
+                        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
+                          <Icon className="h-4 w-4" aria-hidden="true" />
+                        </div>
+                      )}
                       <div className="min-w-0">
                         <p className="truncate font-medium text-slate-900">{exp.description}</p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
@@ -692,6 +721,54 @@ export function ReceiptsSection({
               );
             })}
           </ul>
+        </div>
+      )}
+
+      {previewPhotoExpense?.photoDataUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[1px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPreviewPhotoExpense(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="receipt-photo-dialog-title"
+            data-testid="receipt-photo-lightbox"
+            className="w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
+              <div className="min-w-0">
+                <h3
+                  id="receipt-photo-dialog-title"
+                  className="truncate font-display text-base font-semibold text-slate-900"
+                >
+                  {previewPhotoExpense.description}
+                </h3>
+                <p className="text-xs text-slate-500 tabular-nums">
+                  {CATEGORY_LABELS[previewPhotoExpense.category]} · {previewPhotoExpense.date} ·{' '}
+                  {formatMinorUnits(previewPhotoExpense.amountMinor, currency)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPhotoExpense(null)}
+                aria-label="Close photo preview"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="bg-slate-950/5 p-4 flex items-center justify-center">
+              <img
+                src={previewPhotoExpense.photoDataUrl}
+                alt={`Full photo for ${previewPhotoExpense.description}`}
+                referrerPolicy="no-referrer"
+                className="max-h-[65vh] w-auto rounded-lg border border-slate-200 object-contain"
+              />
+            </div>
+          </div>
         </div>
       )}
     </section>

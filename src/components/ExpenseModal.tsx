@@ -40,6 +40,8 @@ import {
   normalizeTagList,
   parseCommaSeparatedTags,
 } from '../utils/tags';
+import { isValidExpensePhotoDataUrl } from '../utils/expensePhoto';
+import { ExpensePhotoPicker } from './ExpensePhotoPicker';
 import { ReceiptScannerPanel } from './ReceiptScannerPanel';
 
 type ExpenseSchedule = 'once' | RecurrenceFrequency;
@@ -99,6 +101,7 @@ export function ExpenseModal({
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
 
   const receiptCurrencyConfig = getCurrencyConfig(receiptCurrency);
@@ -162,6 +165,11 @@ export function ExpenseModal({
       }
       setCustomInputs(initialCustom);
       setTags(normalizeTagList(source.tags));
+      setPhotoDataUrl(
+        isValidExpensePhotoDataUrl(source.photoDataUrl)
+          ? source.photoDataUrl
+          : undefined,
+      );
     } else {
       const today = new Date().toISOString().slice(0, 10);
       setSchedule(initialSchedule);
@@ -181,6 +189,7 @@ export function ExpenseModal({
       }
       setCustomInputs(blankCustom);
       setTags([]);
+      setPhotoDataUrl(undefined);
     }
     setTagInput('');
     setSuggestedRate(null);
@@ -445,6 +454,7 @@ export function ExpenseModal({
           exchangeRate:
             isForeignCurrency && parsedExchangeRate ? parsedExchangeRate : undefined,
           tags: finalTags.length > 0 ? finalTags : undefined,
+          photoDataUrl,
         },
         editingRecurring?.id,
       );
@@ -467,6 +477,7 @@ export function ExpenseModal({
         exchangeRate:
           isForeignCurrency && parsedExchangeRate ? parsedExchangeRate : undefined,
         tags: finalTags.length > 0 ? finalTags : undefined,
+        photoDataUrl,
       },
       editingExpense?.id,
     );
@@ -513,6 +524,11 @@ export function ExpenseModal({
               autoStartCamera={autoStartCamera}
               fallbackCurrency={receiptCurrency}
               onExtracted={handleScannedReceipt}
+              onPhotoCaptured={(capturedUrl) => {
+                if (isValidExpensePhotoDataUrl(capturedUrl)) {
+                  setPhotoDataUrl(capturedUrl);
+                }
+              }}
             />
           )}
 
@@ -914,6 +930,13 @@ export function ExpenseModal({
               </div>
             )}
           </div>
+
+          {/* Item / Receipt Photo */}
+          <ExpensePhotoPicker
+            isModalOpen={isOpen}
+            photoDataUrl={photoDataUrl}
+            onChange={setPhotoDataUrl}
+          />
 
           {/* Participants & Split Mode */}
           <div className="border-t border-slate-200 pt-4">

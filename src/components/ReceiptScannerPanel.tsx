@@ -9,6 +9,7 @@ interface ReceiptScannerPanelProps {
   autoStartCamera?: boolean;
   fallbackCurrency: CurrencyCode;
   onExtracted: (data: ScannedReceiptData) => void;
+  onPhotoCaptured?: (dataUrl: string) => void;
 }
 
 const MAX_IMAGE_EDGE = 1600;
@@ -90,6 +91,7 @@ export function ReceiptScannerPanel({
   autoStartCamera = false,
   fallbackCurrency,
   onExtracted,
+  onPhotoCaptured,
 }: ReceiptScannerPanelProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -223,6 +225,7 @@ export function ReceiptScannerPanel({
       abortControllerRef.current = controller;
 
       setPreviewDataUrl(payload.dataUrl);
+      onPhotoCaptured?.(payload.dataUrl);
       setScanning(true);
       setScanError(null);
       setExtractedSummary(null);
