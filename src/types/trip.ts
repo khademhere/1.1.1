@@ -18,6 +18,14 @@ export interface Friend {
 
 export type RecurrenceFrequency = 'weekly' | 'monthly';
 
+export interface ExpenseComment {
+  id: string;
+  authorId: string;
+  authorName?: string;
+  body: string;
+  createdAt: string; // ISO timestamp
+}
+
 export interface Expense {
   id: string;
   description: string;
@@ -37,6 +45,7 @@ export interface Expense {
   recurringOccurrence?: number;
   recurringTotal?: number;
   tags?: string[];
+  comments?: ExpenseComment[];
 }
 
 export interface RecurringExpense {

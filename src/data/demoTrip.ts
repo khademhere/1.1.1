@@ -31,6 +31,22 @@ export function createDemoTrip(): TripState {
       splitMode: 'equal',
       date: '2026-11-14',
       tags: ['Kyoto Stay'],
+      comments: [
+        {
+          id: 'cmt-seed-1',
+          authorId: 'f-maya',
+          authorName: 'Maya',
+          body: 'Host sent keybox PIN: 4829#. Self check-in opens at 3:00 PM.',
+          createdAt: '2026-11-14T11:20:00',
+        },
+        {
+          id: 'cmt-seed-2',
+          authorId: 'f-priya',
+          authorName: 'Priya',
+          body: 'Confirmed luggage drop-off works from noon if our Shinkansen arrives early.',
+          createdAt: '2026-11-14T12:05:00',
+        },
+      ],
     },
     {
       id: 'exp-2',
@@ -75,6 +91,15 @@ export function createDemoTrip(): TripState {
       splitMode: 'equal',
       date: '2026-11-16',
       tags: ['Excursions'],
+      comments: [
+        {
+          id: 'cmt-seed-3',
+          authorId: 'f-liam',
+          authorName: 'Liam',
+          body: 'Split 3 ways — Noah skipped the matcha tasting to visit Tenryu-ji.',
+          createdAt: '2026-11-16T15:40:00',
+        },
+      ],
     },
     {
       id: 'exp-6',

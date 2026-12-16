@@ -15,6 +15,10 @@ import type {
   Transfer,
   TripState,
 } from './types/trip';
+import {
+  addExpenseComment,
+  deleteExpenseComment,
+} from './utils/comments';
 import { buildCsvFilename, buildExpensesCsv } from './utils/csv';
 import {
   deriveDefaultTripDates,
@@ -260,7 +264,9 @@ export default function App() {
         return {
           ...prev,
           expenses: prev.expenses.map((exp) =>
-            exp.id === existingId ? { ...expenseData, id: existingId } : exp,
+            exp.id === existingId
+              ? { ...expenseData, id: existingId, comments: exp.comments }
+              : exp,
           ),
         };
       }
@@ -270,6 +276,24 @@ export default function App() {
         expenses: [{ ...expenseData, id }, ...prev.expenses],
       };
     });
+  };
+
+  const handleAddComment = (expenseId: string, authorId: string, body: string) => {
+    setTrip((prev) => {
+      const author = prev.friends.find((f) => f.id === authorId);
+      if (!author) return prev;
+      return {
+        ...prev,
+        expenses: addExpenseComment(prev.expenses, expenseId, author, body),
+      };
+    });
+  };
+
+  const handleDeleteComment = (expenseId: string, commentId: string) => {
+    setTrip((prev) => ({
+      ...prev,
+      expenses: deleteExpenseComment(prev.expenses, expenseId, commentId),
+    }));
   };
 
   const handleSaveRecurring = (
@@ -527,6 +551,8 @@ export default function App() {
               onOpenScanExpense={handleOpenScanExpense}
               onEditExpense={handleEditExpense}
               onDeleteExpense={handleDeleteExpense}
+              onAddComment={handleAddComment}
+              onDeleteComment={handleDeleteComment}
               onExportCsv={handleExportCsv}
             />
           </div>

@@ -302,6 +302,13 @@ export function filterTripExpenses(
     const tagMatch = (exp.tags ?? []).some((tag) =>
       tag.toLowerCase().includes(query),
     );
+    const commentMatch = (exp.comments ?? []).some(
+      (cmt) =>
+        cmt.body.toLowerCase().includes(query) ||
+        (friendMap.get(cmt.authorId) ?? cmt.authorName ?? '')
+          .toLowerCase()
+          .includes(query),
+    );
 
     const recurrenceText = exp.recurringFrequency
       ? `recurring ${exp.recurringFrequency}`
@@ -313,7 +320,8 @@ export function filterTripExpenses(
       catLabel.includes(query) ||
       recurrenceText.includes(query) ||
       participantMatch ||
-      tagMatch
+      tagMatch ||
+      commentMatch
     );
   });
 }

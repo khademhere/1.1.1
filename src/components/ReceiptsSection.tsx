@@ -4,6 +4,7 @@ import {
   CarFront,
   Check,
   Download,
+  MessageSquare,
   Pencil,
   Plus,
   Receipt,
@@ -32,6 +33,7 @@ import {
 import { computeTagBreakdown } from '../utils/tags';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { DailySpendBarChart } from './DailySpendBarChart';
+import { ReceiptCommentsThread } from './ReceiptCommentsThread';
 
 interface ReceiptsSectionProps {
   expenses: Expense[];
@@ -44,6 +46,8 @@ interface ReceiptsSectionProps {
   onOpenScanExpense: () => void;
   onEditExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
+  onAddComment: (expenseId: string, authorId: string, body: string) => void;
+  onDeleteComment: (expenseId: string, commentId: string) => void;
   onExportCsv: () => void;
 }
 
@@ -65,6 +69,8 @@ export function ReceiptsSection({
   onOpenScanExpense,
   onEditExpense,
   onDeleteExpense,
+  onAddComment,
+  onDeleteComment,
   onExportCsv,
 }: ReceiptsSectionProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
@@ -72,6 +78,14 @@ export function ReceiptsSection({
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [exported, setExported] = useState(false);
+  const [expandedCommentIds, setExpandedCommentIds] = useState<Record<string, boolean>>({});
+
+  const toggleCommentThread = (expenseId: string) => {
+    setExpandedCommentIds((prev) => ({
+      ...prev,
+      [expenseId]: !prev[expenseId],
+    }));
+  };
 
   const friendMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -454,142 +468,183 @@ export function ReceiptsSection({
             {filteredExpenses.map((exp) => {
               const Icon = CATEGORY_ICON_MAP[exp.category];
               const payerName = friendMap.get(exp.paidById) ?? 'Unknown';
+              const commentCount = exp.comments?.length ?? 0;
+              const isThreadOpen = Boolean(expandedCommentIds[exp.id]);
               return (
                 <li
                   key={exp.id}
-                  className="group flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-slate-50/70 sm:flex-row sm:items-center sm:justify-between"
+                  className="group px-5 py-4 transition-colors hover:bg-slate-50/70"
                 >
-                  <div className="flex min-w-0 items-start gap-3.5">
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-slate-900">{exp.description}</p>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
-                        <span>{CATEGORY_LABELS[exp.category]}</span>
-                        {exp.recurringFrequency && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="inline-flex items-center gap-1 font-medium text-blue-700 tabular-nums">
-                              <Repeat className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>
-                                {exp.recurringFrequency === 'weekly'
-                                  ? 'Weekly'
-                                  : 'Monthly'}
-                                {exp.recurringOccurrence &&
-                                exp.recurringTotal &&
-                                exp.recurringTotal > 1
-                                  ? ` ${exp.recurringOccurrence}/${exp.recurringTotal}`
-                                  : ''}
-                              </span>
-                            </span>
-                          </>
-                        )}
-                        <span aria-hidden="true">·</span>
-                        <span>Paid by {payerName}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{formatParticipantSummary(exp)}</span>
-                        {exp.originalCurrency &&
-                          exp.originalAmountMinor !== undefined &&
-                          exp.originalCurrency !== currency && (
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-start gap-3.5">
+                      <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-slate-900">{exp.description}</p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
+                          <span>{CATEGORY_LABELS[exp.category]}</span>
+                          {exp.recurringFrequency && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="font-mono tabular-nums">
-                                Orig{' '}
-                                {formatMinorUnits(
-                                  exp.originalAmountMinor,
-                                  exp.originalCurrency,
-                                )}{' '}
-                                {exp.originalCurrency}
+                              <span className="inline-flex items-center gap-1 font-medium text-blue-700 tabular-nums">
+                                <Repeat className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                <span>
+                                  {exp.recurringFrequency === 'weekly'
+                                    ? 'Weekly'
+                                    : 'Monthly'}
+                                  {exp.recurringOccurrence &&
+                                  exp.recurringTotal &&
+                                  exp.recurringTotal > 1
+                                    ? ` ${exp.recurringOccurrence}/${exp.recurringTotal}`
+                                    : ''}
+                                </span>
                               </span>
                             </>
                           )}
-                        <span aria-hidden="true">·</span>
-                        <span>{exp.date}</span>
-                        {exp.tags && exp.tags.length > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                              {exp.tags.map((tag, idx) => {
-                                const isActive =
-                                  tagFilter !== null &&
-                                  tagFilter.toLowerCase() === tag.toLowerCase();
-                                return (
-                                  <span key={tag} className="inline-flex items-center gap-1.5">
-                                    {idx > 0 && (
-                                      <span aria-hidden="true" className="text-slate-300">
-                                        /
-                                      </span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      onClick={() => setTagFilter(isActive ? null : tag)}
-                                      aria-label={`Filter by tag '${tag}'`}
-                                      className={`transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded ${
-                                        isActive
-                                          ? 'font-semibold text-blue-700'
-                                          : 'font-medium text-slate-600 hover:text-blue-700'
-                                      }`}
-                                    >
-                                      #{tag}
-                                    </button>
-                                  </span>
-                                );
-                              })}
-                            </span>
-                          </>
-                        )}
+                          <span aria-hidden="true">·</span>
+                          <span>Paid by {payerName}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatParticipantSummary(exp)}</span>
+                          {exp.originalCurrency &&
+                            exp.originalAmountMinor !== undefined &&
+                            exp.originalCurrency !== currency && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums">
+                                  Orig{' '}
+                                  {formatMinorUnits(
+                                    exp.originalAmountMinor,
+                                    exp.originalCurrency,
+                                  )}{' '}
+                                  {exp.originalCurrency}
+                                </span>
+                              </>
+                            )}
+                          <span aria-hidden="true">·</span>
+                          <span>{exp.date}</span>
+                          {exp.tags && exp.tags.length > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                {exp.tags.map((tag, idx) => {
+                                  const isActive =
+                                    tagFilter !== null &&
+                                    tagFilter.toLowerCase() === tag.toLowerCase();
+                                  return (
+                                    <span key={tag} className="inline-flex items-center gap-1.5">
+                                      {idx > 0 && (
+                                        <span aria-hidden="true" className="text-slate-300">
+                                          /
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => setTagFilter(isActive ? null : tag)}
+                                        aria-label={`Filter by tag '${tag}'`}
+                                        className={`transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded ${
+                                          isActive
+                                            ? 'font-semibold text-blue-700'
+                                            : 'font-medium text-slate-600 hover:text-blue-700'
+                                        }`}
+                                      >
+                                        #{tag}
+                                      </button>
+                                    </span>
+                                  );
+                                })}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4 sm:justify-end shrink-0">
+                      <div className="text-left sm:text-right">
+                        <p className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                          {formatMinorUnits(exp.amountMinor, currency)}
+                        </p>
+                        <p className="font-mono text-xs text-slate-500 tabular-nums">
+                          {formatPerShareSummary(exp)}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => toggleCommentThread(exp.id)}
+                          aria-expanded={isThreadOpen}
+                          aria-label={
+                            commentCount > 0
+                              ? `Discuss '${exp.description}' (${commentCount} ${commentCount === 1 ? 'note' : 'notes'})`
+                              : `Add note on '${exp.description}'`
+                          }
+                          title={
+                            commentCount > 0
+                              ? `Notes & comments (${commentCount})`
+                              : 'Add note or comment'
+                          }
+                          className={`inline-flex h-8 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                            isThreadOpen
+                              ? 'bg-blue-50 text-blue-700'
+                              : commentCount > 0
+                                ? 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                                : 'text-slate-400 hover:bg-slate-200/70 hover:text-slate-700'
+                          }`}
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                          {commentCount > 0 && (
+                            <span className="tabular-nums">{commentCount}</span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEditExpense(exp)}
+                          aria-label={
+                            exp.recurringId
+                              ? `Edit recurring '${exp.description}'`
+                              : `Edit '${exp.description}'`
+                          }
+                          title={
+                            exp.recurringId
+                              ? 'Edit recurring expense rule'
+                              : 'Edit receipt'
+                          }
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteExpense(exp.id)}
+                          aria-label={
+                            exp.recurringId
+                              ? `Skip '${exp.description}' on ${exp.date}`
+                              : `Delete '${exp.description}'`
+                          }
+                          title={
+                            exp.recurringId
+                              ? 'Skip this occurrence'
+                              : 'Delete receipt'
+                          }
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 sm:justify-end shrink-0">
-                    <div className="text-left sm:text-right">
-                      <p className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
-                        {formatMinorUnits(exp.amountMinor, currency)}
-                      </p>
-                      <p className="font-mono text-xs text-slate-500 tabular-nums">
-                        {formatPerShareSummary(exp)}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onEditExpense(exp)}
-                        aria-label={
-                          exp.recurringId
-                            ? `Edit recurring '${exp.description}'`
-                            : `Edit '${exp.description}'`
-                        }
-                        title={
-                          exp.recurringId
-                            ? 'Edit recurring expense rule'
-                            : 'Edit receipt'
-                        }
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteExpense(exp.id)}
-                        aria-label={
-                          exp.recurringId
-                            ? `Skip '${exp.description}' on ${exp.date}`
-                            : `Delete '${exp.description}'`
-                        }
-                        title={
-                          exp.recurringId
-                            ? 'Skip this occurrence'
-                            : 'Delete receipt'
-                        }
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
+                  {isThreadOpen && (
+                    <ReceiptCommentsThread
+                      expense={exp}
+                      friends={friends}
+                      onAddComment={onAddComment}
+                      onDeleteComment={onDeleteComment}
+                      onClose={() => toggleCommentThread(exp.id)}
+                    />
+                  )}
                 </li>
               );
             })}

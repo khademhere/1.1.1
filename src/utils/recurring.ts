@@ -179,6 +179,13 @@ export function syncRecurringExpenses(
   tripStartDate: string,
   tripEndDate: string,
 ): Expense[] {
+  const existingCommentsById = new Map<string, Expense['comments']>();
+  for (const exp of expenses) {
+    if (exp.recurringId && exp.comments && exp.comments.length > 0) {
+      existingCommentsById.set(exp.id, exp.comments);
+    }
+  }
+
   const manualExpenses = expenses.filter((exp) => !exp.recurringId);
   if (
     !isValidTripDate(tripStartDate) ||
@@ -209,8 +216,10 @@ export function syncRecurringExpenses(
     const totalCount = dates.length;
     dates.forEach((date, idx) => {
       const occurrenceNumber = idx + 1;
+      const occId = `rec-occ-${rule.id}-${date}`;
+      const preservedComments = existingCommentsById.get(occId);
       generated.push({
-        id: `rec-occ-${rule.id}-${date}`,
+        id: occId,
         description: rule.description,
         amountMinor: rule.amountMinor,
         category: rule.category,
@@ -229,6 +238,7 @@ export function syncRecurringExpenses(
         recurringOccurrence: occurrenceNumber,
         recurringTotal: totalCount,
         tags: rule.tags && rule.tags.length > 0 ? [...rule.tags] : undefined,
+        comments: preservedComments ? [...preservedComments] : undefined,
       });
     });
   }
