@@ -12,9 +12,12 @@ import {
 } from './components/SettlementPaymentModal';
 import { TopBar } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
+import { TripChecklistPanel } from './components/TripChecklistPanel';
 import { TripHeader } from './components/TripHeader';
 import { createDemoTrip } from './data/demoTrip';
 import type {
+  ChecklistCategory,
+  ChecklistItem,
   CurrencyCode,
   Expense,
   RecurrenceFrequency,
@@ -22,6 +25,7 @@ import type {
   Transfer,
   TripState,
 } from './types/trip';
+import { unassignDeletedFriendFromChecklist } from './utils/checklist';
 import {
   addExpenseComment,
   deleteExpenseComment,
@@ -94,12 +98,14 @@ function normalizeTripState(rawTrip: TripState): TripState {
   const recurringExpenses = Array.isArray(rawTrip.recurringExpenses)
     ? rawTrip.recurringExpenses
     : [];
+  const checklist = Array.isArray(rawTrip.checklist) ? rawTrip.checklist : [];
 
   return {
     ...rawTrip,
     startDate,
     endDate,
     recurringExpenses,
+    checklist,
     expenses: syncRecurringExpenses(
       rawTrip.expenses,
       recurringExpenses,
@@ -447,6 +453,7 @@ export default function App() {
         ...prev,
         friends: nextFriends,
         recurringExpenses: nextRules,
+        checklist: unassignDeletedFriendFromChecklist(prev.checklist ?? [], friendId),
         expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
       };
     });
@@ -533,6 +540,57 @@ export default function App() {
       ],
     }));
     setSettlementModalTarget(null);
+  };
+
+  const handleAddChecklistItem = (input: {
+    title: string;
+    category: ChecklistCategory;
+    assignedToId?: string;
+  }) => {
+    const newItem: ChecklistItem = {
+      id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: input.title,
+      category: input.category,
+      assignedToId: input.assignedToId,
+      completed: false,
+      createdAt: new Date().toISOString(),
+    };
+    setTrip((prev) => ({
+      ...prev,
+      checklist: [newItem, ...(prev.checklist ?? [])],
+    }));
+  };
+
+  const handleToggleChecklistItem = (itemId: string) => {
+    setTrip((prev) => ({
+      ...prev,
+      checklist: (prev.checklist ?? []).map((item) =>
+        item.id === itemId ? { ...item, completed: !item.completed } : item,
+      ),
+    }));
+  };
+
+  const handleAssignChecklistItem = (itemId: string, assignedToId?: string) => {
+    setTrip((prev) => ({
+      ...prev,
+      checklist: (prev.checklist ?? []).map((item) =>
+        item.id === itemId ? { ...item, assignedToId } : item,
+      ),
+    }));
+  };
+
+  const handleDeleteChecklistItem = (itemId: string) => {
+    setTrip((prev) => ({
+      ...prev,
+      checklist: (prev.checklist ?? []).filter((item) => item.id !== itemId),
+    }));
+  };
+
+  const handleClearCompletedChecklist = () => {
+    setTrip((prev) => ({
+      ...prev,
+      checklist: (prev.checklist ?? []).filter((item) => !item.completed),
+    }));
   };
 
   const handleUpdateTripName = (tripName: string) => {
@@ -658,6 +716,16 @@ export default function App() {
               onToggleRecurring={handleToggleRecurring}
               onDeleteRecurring={handleDeleteRecurring}
               onRestoreSkipped={handleRestoreSkippedRecurring}
+            />
+
+            <TripChecklistPanel
+              items={trip.checklist ?? []}
+              friends={trip.friends}
+              onAddItem={handleAddChecklistItem}
+              onToggleItem={handleToggleChecklistItem}
+              onAssignItem={handleAssignChecklistItem}
+              onDeleteItem={handleDeleteChecklistItem}
+              onClearCompleted={handleClearCompletedChecklist}
             />
           </div>
         </div>

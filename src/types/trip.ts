@@ -72,6 +72,17 @@ export interface RecurringExpense {
   photoDataUrl?: string;
 }
 
+export type ChecklistCategory = 'packing' | 'activity';
+
+export interface ChecklistItem {
+  id: string;
+  title: string;
+  category: ChecklistCategory;
+  assignedToId?: string;
+  completed: boolean;
+  createdAt: string; // ISO timestamp
+}
+
 export interface TripState {
   tripName: string;
   currency: CurrencyCode;
@@ -80,6 +91,7 @@ export interface TripState {
   friends: Friend[];
   expenses: Expense[];
   recurringExpenses?: RecurringExpense[];
+  checklist?: ChecklistItem[];
 }
 
 export interface PersonBalance {

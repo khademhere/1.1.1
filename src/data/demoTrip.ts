@@ -1,4 +1,4 @@
-import type { RecurringExpense, TripState } from '../types/trip';
+import type { ChecklistItem, RecurringExpense, TripState } from '../types/trip';
 import { addDaysIso, syncRecurringExpenses } from '../utils/recurring';
 
 export function createDemoTrip(): TripState {
@@ -114,6 +114,56 @@ export function createDemoTrip(): TripState {
     },
   ];
 
+  const checklist: ChecklistItem[] = [
+    {
+      id: 'chk-1',
+      title: 'Compact umbrellas & packable rain shells',
+      category: 'packing',
+      assignedToId: 'f-maya',
+      completed: false,
+      createdAt: '2026-11-12T09:00:00Z',
+    },
+    {
+      id: 'chk-2',
+      title: 'Reserve Hakone Ryokan dinner & private onsen slot',
+      category: 'activity',
+      assignedToId: 'f-maya',
+      completed: false,
+      createdAt: '2026-11-12T09:15:00Z',
+    },
+    {
+      id: 'chk-3',
+      title: 'Withdraw shared Yen cash envelope for shrines',
+      category: 'packing',
+      completed: false,
+      createdAt: '2026-11-12T09:30:00Z',
+    },
+    {
+      id: 'chk-4',
+      title: 'JR Pass vouchers & Apple Wallet Suica cards',
+      category: 'packing',
+      assignedToId: 'f-liam',
+      completed: true,
+      createdAt: '2026-11-11T16:00:00Z',
+    },
+    {
+      id: 'chk-5',
+      title: '20,000mAh power bank & multi-port USB-C hub',
+      category: 'packing',
+      assignedToId: 'f-noah',
+      completed: true,
+      createdAt: '2026-11-11T17:10:00Z',
+    },
+    {
+      id: 'chk-6',
+      title: 'Confirm Arashiyama bamboo grove e-bike pickup',
+      category: 'activity',
+      assignedToId: 'f-priya',
+      completed: true,
+      createdAt: '2026-11-11T18:00:00Z',
+    },
+  ];
+
   return {
     tripName: 'Kyoto & Hakone Autumn Trip',
     currency: 'USD',
@@ -126,6 +176,7 @@ export function createDemoTrip(): TripState {
       { id: 'f-noah', name: 'Noah' },
     ],
     recurringExpenses,
+    checklist,
     expenses: syncRecurringExpenses(
       manualExpenses,
       recurringExpenses,
@@ -149,5 +200,6 @@ export function createBlankTrip(): TripState {
     ],
     expenses: [],
     recurringExpenses: [],
+    checklist: [],
   };
 }
