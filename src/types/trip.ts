@@ -99,6 +99,16 @@ export interface TripMilestone {
   location?: string;
 }
 
+export interface TripMemoryPhoto {
+  id: string;
+  date: string; // YYYY-MM-DD
+  milestoneId?: string;
+  caption: string;
+  uploadedById?: string;
+  photoDataUrl: string;
+  createdAt: string; // ISO timestamp
+}
+
 export interface TripState {
   tripName: string;
   currency: CurrencyCode;
@@ -110,6 +120,7 @@ export interface TripState {
   recurringExpenses?: RecurringExpense[];
   checklist?: ChecklistItem[];
   milestones?: TripMilestone[];
+  memoryPhotos?: TripMemoryPhoto[];
 }
 
 export interface PersonBalance {

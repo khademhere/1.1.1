@@ -1,5 +1,6 @@
 import type {
   Expense,
+  TripMemoryPhoto,
   TripMilestone,
   TripMilestoneKind,
   TripState,
@@ -30,6 +31,7 @@ export interface TimelineDay {
   expenses: Expense[];
   settlements: Expense[];
   milestones: TripMilestone[];
+  photos: TripMemoryPhoto[];
   dailySpendMinor: number;
   isTripBoundary: 'start' | 'end' | 'both' | null;
 }
@@ -45,6 +47,7 @@ export interface TimelineSummary {
   activityCount: number;
   expenseCount: number;
   milestoneCount: number;
+  photoCount: number;
   totalSpendMinor: number;
 }
 
@@ -103,9 +106,15 @@ export function buildTripTimelineDays(
       dateSet.add(m.date);
     }
   }
+  for (const p of trip.memoryPhotos ?? []) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(p.date)) {
+      dateSet.add(p.date);
+    }
+  }
 
   const sortedDates = Array.from(dateSet).sort((a, b) => a.localeCompare(b));
   const milestonesList = trip.milestones ?? [];
+  const photosList = trip.memoryPhotos ?? [];
 
   return sortedDates.map((date) => {
     const dayExpenses = trip.expenses.filter(
@@ -117,6 +126,9 @@ export function buildTripTimelineDays(
     const dayMilestones = milestonesList
       .filter((m) => m.date === date)
       .sort((a, b) => (a.time ?? '99:99').localeCompare(b.time ?? '99:99'));
+    const dayPhotos = photosList
+      .filter((p) => p.date === date)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
     const activities: TimelineActivityEntry[] = [];
     const seenActivityKeys = new Set<string>();
@@ -184,6 +196,7 @@ export function buildTripTimelineDays(
       expenses: dayExpenses,
       settlements: daySettlements,
       milestones: dayMilestones,
+      photos: dayPhotos,
       dailySpendMinor,
       isTripBoundary,
     };
@@ -195,7 +208,8 @@ export function isTimelineDayActive(day: TimelineDay): boolean {
     day.activities.length > 0 ||
     day.expenses.length > 0 ||
     day.settlements.length > 0 ||
-    day.milestones.length > 0
+    day.milestones.length > 0 ||
+    day.photos.length > 0
   );
 }
 
@@ -240,11 +254,14 @@ export function filterTimelineDays(
     );
     if (matchSettlement) return true;
 
-    return day.milestones.some(
+    const matchMilestone = day.milestones.some(
       (m) =>
         m.title.toLowerCase().includes(q) ||
         (m.location ?? '').toLowerCase().includes(q),
     );
+    if (matchMilestone) return true;
+
+    return day.photos.some((p) => p.caption.toLowerCase().includes(q));
   });
 }
 
@@ -253,6 +270,7 @@ export function computeTimelineSummary(days: TimelineDay[]): TimelineSummary {
   let activityCount = 0;
   let expenseCount = 0;
   let milestoneCount = 0;
+  let photoCount = 0;
   let totalSpendMinor = 0;
 
   for (const day of days) {
@@ -260,6 +278,7 @@ export function computeTimelineSummary(days: TimelineDay[]): TimelineSummary {
     activityCount += day.activities.length;
     expenseCount += day.expenses.length;
     milestoneCount += day.milestones.length;
+    photoCount += day.photos.length;
     totalSpendMinor += day.dailySpendMinor;
   }
 
@@ -269,6 +288,7 @@ export function computeTimelineSummary(days: TimelineDay[]): TimelineSummary {
     activityCount,
     expenseCount,
     milestoneCount,
+    photoCount,
     totalSpendMinor,
   };
 }

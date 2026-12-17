@@ -26,11 +26,17 @@ import type {
   RecurrenceFrequency,
   RecurringExpense,
   Transfer,
+  TripMemoryPhoto,
   TripMilestone,
   TripState,
 } from './types/trip';
 import { unassignDeletedFriendFromChecklist } from './utils/checklist';
 import { sanitizeBudgetLimitMinor } from './utils/budget';
+import {
+  normalizeMemoryPhotos,
+  pruneDeletedMilestoneFromPhotos,
+  unassignDeletedFriendFromPhotos,
+} from './utils/memoryPhotos';
 import {
   addExpenseComment,
   deleteExpenseComment,
@@ -105,6 +111,7 @@ function normalizeTripState(rawTrip: TripState): TripState {
     : [];
   const checklist = Array.isArray(rawTrip.checklist) ? rawTrip.checklist : [];
   const milestones = Array.isArray(rawTrip.milestones) ? rawTrip.milestones : [];
+  const memoryPhotos = normalizeMemoryPhotos(rawTrip.memoryPhotos);
 
   const budgetLimitMinor = sanitizeBudgetLimitMinor(rawTrip.budgetLimitMinor);
 
@@ -116,6 +123,7 @@ function normalizeTripState(rawTrip: TripState): TripState {
     recurringExpenses,
     checklist,
     milestones,
+    memoryPhotos,
     expenses: syncRecurringExpenses(
       rawTrip.expenses,
       recurringExpenses,
@@ -466,6 +474,10 @@ export default function App() {
         friends: nextFriends,
         recurringExpenses: nextRules,
         checklist: unassignDeletedFriendFromChecklist(prev.checklist ?? [], friendId),
+        memoryPhotos: unassignDeletedFriendFromPhotos(
+          prev.memoryPhotos ?? [],
+          friendId,
+        ),
         expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
       };
     });
@@ -620,6 +632,31 @@ export default function App() {
     setTrip((prev) => ({
       ...prev,
       milestones: (prev.milestones ?? []).filter((m) => m.id !== milestoneId),
+      memoryPhotos: pruneDeletedMilestoneFromPhotos(
+        prev.memoryPhotos ?? [],
+        milestoneId,
+      ),
+    }));
+  };
+
+  const handleAddMemoryPhoto = (
+    input: Omit<TripMemoryPhoto, 'id' | 'createdAt'>,
+  ) => {
+    const newPhoto: TripMemoryPhoto = {
+      ...input,
+      id: `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+    };
+    setTrip((prev) => ({
+      ...prev,
+      memoryPhotos: [...(prev.memoryPhotos ?? []), newPhoto],
+    }));
+  };
+
+  const handleDeleteMemoryPhoto = (photoId: string) => {
+    setTrip((prev) => ({
+      ...prev,
+      memoryPhotos: (prev.memoryPhotos ?? []).filter((p) => p.id !== photoId),
     }));
   };
 
@@ -762,6 +799,8 @@ export default function App() {
               currency={trip.currency}
               onAddMilestone={handleAddMilestone}
               onDeleteMilestone={handleDeleteMilestone}
+              onAddMemoryPhoto={handleAddMemoryPhoto}
+              onDeleteMemoryPhoto={handleDeleteMemoryPhoto}
               onEditExpense={handleEditExpense}
               onOpenAddExpense={handleOpenAddExpense}
             />

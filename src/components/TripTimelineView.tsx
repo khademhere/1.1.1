@@ -1,6 +1,7 @@
 import {
   BedDouble,
   CalendarDays,
+  Camera,
   CarFront,
   CheckCircle2,
   Compass,
@@ -20,6 +21,7 @@ import type {
   Expense,
   ExpenseCategory,
   Friend,
+  TripMemoryPhoto,
   TripMilestone,
   TripMilestoneKind,
   TripState,
@@ -32,6 +34,10 @@ import {
   computeTimelineSummary,
   filterTimelineDays,
 } from '../utils/timeline';
+import {
+  TimelinePhotoGallery,
+  type MemoryPhotoDraftTarget,
+} from './TimelinePhotoGallery';
 
 interface TripTimelineViewProps {
   trip: TripState;
@@ -41,6 +47,8 @@ interface TripTimelineViewProps {
   currency: CurrencyCode;
   onAddMilestone: (milestone: Omit<TripMilestone, 'id'>) => void;
   onDeleteMilestone: (milestoneId: string) => void;
+  onAddMemoryPhoto: (photo: Omit<TripMemoryPhoto, 'id' | 'createdAt'>) => void;
+  onDeleteMemoryPhoto: (photoId: string) => void;
   onEditExpense: (expense: Expense) => void;
   onOpenAddExpense: () => void;
 }
@@ -60,11 +68,16 @@ export function TripTimelineView({
   currency,
   onAddMilestone,
   onDeleteMilestone,
+  onAddMemoryPhoto,
+  onDeleteMemoryPhoto,
   onEditExpense,
   onOpenAddExpense,
 }: TripTimelineViewProps) {
   const [activeOnly, setActiveOnly] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [photoDraftTarget, setPhotoDraftTarget] =
+    useState<MemoryPhotoDraftTarget | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<TripMemoryPhoto | null>(null);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [msDate, setMsDate] = useState(tripStartDate);
@@ -102,6 +115,14 @@ export function TripTimelineView({
     setMsDate(dateIso);
     setMsError(null);
     setShowAddForm(true);
+  };
+
+  const openPhotoForDayOrMilestone = (dateIso: string, milestoneId?: string) => {
+    setPhotoDraftTarget({
+      date: dateIso,
+      milestoneId,
+      requestKey: Date.now() + Math.random(),
+    });
   };
 
   const handleCreateMilestone = (e: React.FormEvent) => {
@@ -154,6 +175,8 @@ export function TripTimelineView({
               {summary.expenseCount === 1 ? 'expense' : 'expenses'} ·{' '}
               {summary.milestoneCount}{' '}
               {summary.milestoneCount === 1 ? 'milestone' : 'milestones'} ·{' '}
+              {summary.photoCount}{' '}
+              {summary.photoCount === 1 ? 'photo' : 'photos'} ·{' '}
               {formatMinorUnits(summary.totalSpendMinor, currency)}
             </p>
           </div>
@@ -367,6 +390,24 @@ export function TripTimelineView({
           </form>
         )}
       </div>
+
+      {/* Trip Photo Gallery (Day & Milestone Linked) */}
+      <TimelinePhotoGallery
+        photos={trip.memoryPhotos ?? []}
+        milestones={trip.milestones ?? []}
+        friends={friends}
+        tripStartDate={tripStartDate}
+        draftTarget={photoDraftTarget}
+        lightboxPhoto={lightboxPhoto}
+        onSelectLightboxPhoto={setLightboxPhoto}
+        onAddPhoto={onAddMemoryPhoto}
+        onDeletePhoto={(photoId) => {
+          onDeleteMemoryPhoto(photoId);
+          if (lightboxPhoto?.id === photoId) {
+            setLightboxPhoto(null);
+          }
+        }}
+      />
 
       {/* Chronological Day-by-Day Side-by-Side Grid */}
       {visibleDays.length === 0 ? (
@@ -600,19 +641,76 @@ export function TripTimelineView({
                               </p>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => onDeleteMilestone(ms.id)}
-                              aria-label={`Delete milestone '${ms.title}'`}
-                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                            >
-                              <Trash2 className="h-3 w-3" aria-hidden="true" />
-                            </button>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openPhotoForDayOrMilestone(ms.date, ms.id)}
+                                aria-label={`Attach photo to milestone '${ms.title}'`}
+                                title="Attach memory photo to this milestone"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                              >
+                                <Camera className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteMilestone(ms.id)}
+                                aria-label={`Delete milestone '${ms.title}'`}
+                                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            </div>
                           </li>
                         ))}
                       </ul>
                     )}
                   </div>
+                </div>
+
+                {/* Day Memory Photos Strip */}
+                <div
+                  data-testid={`timeline-photos-${day.date}`}
+                  className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/40 px-4 py-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                      <Camera className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      <span>
+                        Day Memories ({day.photos.length})
+                      </span>
+                    </span>
+
+                    {day.photos.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {day.photos.map((photo) => (
+                          <button
+                            key={photo.id}
+                            type="button"
+                            onClick={() => setLightboxPhoto(photo)}
+                            aria-label={`Open day memory '${photo.caption}'`}
+                            title={photo.caption}
+                            className="h-10 w-12 overflow-hidden rounded-md border border-slate-200 bg-white transition-shadow hover:ring-2 hover:ring-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                          >
+                            <img
+                              src={photo.photoDataUrl}
+                              alt={photo.caption}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openPhotoForDayOrMilestone(day.date)}
+                    data-testid={`add-day-photo-${day.date}`}
+                    className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                  >
+                    + Photo
+                  </button>
                 </div>
               </article>
             );

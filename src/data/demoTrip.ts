@@ -243,6 +243,7 @@ export function createDemoTrip(): TripState {
     recurringExpenses,
     checklist,
     milestones,
+    memoryPhotos: [],
     expenses: syncRecurringExpenses(
       manualExpenses,
       recurringExpenses,
@@ -268,5 +269,6 @@ export function createBlankTrip(): TripState {
     recurringExpenses: [],
     checklist: [],
     milestones: [],
+    memoryPhotos: [],
   };
 }
