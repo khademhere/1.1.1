@@ -1,7 +1,9 @@
+import { CalendarRange, LayoutGrid } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { BalancesPanel } from './components/BalancesPanel';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ExpenseModal } from './components/ExpenseModal';
+import { PdfExportModal } from './components/PdfExportModal';
 import { ReceiptsSection } from './components/ReceiptsSection';
 import { RecurringExpensesPanel } from './components/RecurringExpensesPanel';
 import {
@@ -14,6 +16,7 @@ import { TopBar } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
 import { TripChecklistPanel } from './components/TripChecklistPanel';
 import { TripHeader } from './components/TripHeader';
+import { TripTimelineView } from './components/TripTimelineView';
 import { createDemoTrip } from './data/demoTrip';
 import type {
   ChecklistCategory,
@@ -23,9 +26,11 @@ import type {
   RecurrenceFrequency,
   RecurringExpense,
   Transfer,
+  TripMilestone,
   TripState,
 } from './types/trip';
 import { unassignDeletedFriendFromChecklist } from './utils/checklist';
+import { sanitizeBudgetLimitMinor } from './utils/budget';
 import {
   addExpenseComment,
   deleteExpenseComment,
@@ -99,13 +104,18 @@ function normalizeTripState(rawTrip: TripState): TripState {
     ? rawTrip.recurringExpenses
     : [];
   const checklist = Array.isArray(rawTrip.checklist) ? rawTrip.checklist : [];
+  const milestones = Array.isArray(rawTrip.milestones) ? rawTrip.milestones : [];
+
+  const budgetLimitMinor = sanitizeBudgetLimitMinor(rawTrip.budgetLimitMinor);
 
   return {
     ...rawTrip,
     startDate,
     endDate,
+    budgetLimitMinor,
     recurringExpenses,
     checklist,
+    milestones,
     expenses: syncRecurringExpenses(
       rawTrip.expenses,
       recurringExpenses,
@@ -137,8 +147,10 @@ function loadInitialTrip(): TripState {
 
 export default function App() {
   const [trip, setTrip] = useState<TripState>(loadInitialTrip);
+  const [activeView, setActiveView] = useState<'ledger' | 'timeline'>('ledger');
   const [modalOpen, setModalOpen] = useState(false);
   const [converterOpen, setConverterOpen] = useState(false);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [autoStartCamera, setAutoStartCamera] = useState(false);
   const [initialSchedule, setInitialSchedule] = useState<'once' | RecurrenceFrequency>('once');
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -593,6 +605,24 @@ export default function App() {
     }));
   };
 
+  const handleAddMilestone = (input: Omit<TripMilestone, 'id'>) => {
+    const newMilestone: TripMilestone = {
+      ...input,
+      id: `ms-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    };
+    setTrip((prev) => ({
+      ...prev,
+      milestones: [...(prev.milestones ?? []), newMilestone],
+    }));
+  };
+
+  const handleDeleteMilestone = (milestoneId: string) => {
+    setTrip((prev) => ({
+      ...prev,
+      milestones: (prev.milestones ?? []).filter((m) => m.id !== milestoneId),
+    }));
+  };
+
   const handleUpdateTripName = (tripName: string) => {
     setTrip((prev) => ({ ...prev, tripName }));
   };
@@ -611,6 +641,13 @@ export default function App() {
         startDate,
         endDate,
       ),
+    }));
+  };
+
+  const handleUpdateBudgetLimit = (limitMinor?: number) => {
+    setTrip((prev) => ({
+      ...prev,
+      budgetLimitMinor: sanitizeBudgetLimitMinor(limitMinor),
     }));
   };
 
@@ -644,18 +681,22 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      <TopBar
-        onOpenAddExpense={handleOpenAddExpense}
-        disabledAdd={trip.friends.length === 0}
-      />
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col print:block print:min-h-0 print:bg-white">
+      <div className="print:hidden">
+        <TopBar
+          onOpenAddExpense={handleOpenAddExpense}
+          disabledAdd={trip.friends.length === 0}
+          onNavigateSection={() => setActiveView('ledger')}
+        />
+      </div>
 
-      <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8 print:hidden">
         <TripHeader
           tripName={trip.tripName}
           currency={trip.currency}
           startDate={tripDates.startDate}
           endDate={tripDates.endDate}
+          budgetLimitMinor={trip.budgetLimitMinor}
           friendCount={trip.friends.length}
           receiptCount={tripReceiptCount}
           totalSpendMinor={totalSpendMinor}
@@ -663,72 +704,131 @@ export default function App() {
           transferCount={transfers.length}
           onUpdateTripName={handleUpdateTripName}
           onUpdateTripDates={handleUpdateTripDates}
+          onUpdateBudgetLimit={handleUpdateBudgetLimit}
           onChangeCurrency={handleChangeCurrency}
           onOpenConverter={() => setConverterOpen(true)}
           onResetDemo={handleResetDemo}
           onStartBlank={handleStartBlank}
         />
 
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-          <div className="lg:col-span-7">
-            <ReceiptsSection
-              expenses={trip.expenses}
-              friends={trip.friends}
-              currency={trip.currency}
-              tripStartDate={tripDates.startDate}
-              tripEndDate={tripDates.endDate}
-              categoryBreakdown={categoryBreakdown}
-              onOpenAddExpense={handleOpenAddExpense}
-              onOpenScanExpense={handleOpenScanExpense}
-              onEditExpense={handleEditExpense}
-              onDeleteExpense={handleDeleteExpense}
-              onAddComment={handleAddComment}
-              onDeleteComment={handleDeleteComment}
-              onEditSettlementProof={handleEditSettlementProof}
-              onExportCsv={handleExportCsv}
-            />
-          </div>
+        {/* Workspace View Switcher Tabs */}
+        <div className="mt-6 flex items-center justify-between gap-4 border-b border-slate-200 pb-3">
+          <div
+            role="tablist"
+            aria-label="Trip workspace view"
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'ledger'}
+              data-testid="view-tab-ledger"
+              onClick={() => setActiveView('ledger')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeView === 'ledger'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span>Ledger &amp; Splits</span>
+            </button>
 
-          <div className="space-y-6 lg:col-span-5">
-            <TransfersPanel
-              transfers={transfers}
-              hasExpenses={tripReceiptCount > 0}
-              currency={trip.currency}
-              summaryText={summaryText}
-              onMarkPaid={handleMarkPaid}
-            />
-
-            <BalancesPanel
-              balances={balances}
-              currency={trip.currency}
-              onAddFriend={handleAddFriend}
-              onRemoveFriend={handleRemoveFriend}
-            />
-
-            <RecurringExpensesPanel
-              recurringExpenses={recurringExpenses}
-              friends={trip.friends}
-              currency={trip.currency}
-              tripStartDate={tripDates.startDate}
-              tripEndDate={tripDates.endDate}
-              onOpenAddRecurring={handleOpenAddRecurring}
-              onEditRecurring={handleEditRecurring}
-              onToggleRecurring={handleToggleRecurring}
-              onDeleteRecurring={handleDeleteRecurring}
-              onRestoreSkipped={handleRestoreSkippedRecurring}
-            />
-
-            <TripChecklistPanel
-              items={trip.checklist ?? []}
-              friends={trip.friends}
-              onAddItem={handleAddChecklistItem}
-              onToggleItem={handleToggleChecklistItem}
-              onAssignItem={handleAssignChecklistItem}
-              onDeleteItem={handleDeleteChecklistItem}
-              onClearCompleted={handleClearCompletedChecklist}
-            />
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'timeline'}
+              data-testid="view-tab-timeline"
+              onClick={() => setActiveView('timeline')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeView === 'timeline'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarRange className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span>Trip Timeline</span>
+            </button>
           </div>
         </div>
+
+        {activeView === 'timeline' ? (
+          <div className="mt-5">
+            <TripTimelineView
+              trip={trip}
+              tripStartDate={tripDates.startDate}
+              tripEndDate={tripDates.endDate}
+              friends={trip.friends}
+              currency={trip.currency}
+              onAddMilestone={handleAddMilestone}
+              onDeleteMilestone={handleDeleteMilestone}
+              onEditExpense={handleEditExpense}
+              onOpenAddExpense={handleOpenAddExpense}
+            />
+          </div>
+        ) : (
+          <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+            <div className="lg:col-span-7">
+              <ReceiptsSection
+                expenses={trip.expenses}
+                friends={trip.friends}
+                currency={trip.currency}
+                tripStartDate={tripDates.startDate}
+                tripEndDate={tripDates.endDate}
+                categoryBreakdown={categoryBreakdown}
+                onOpenAddExpense={handleOpenAddExpense}
+                onOpenScanExpense={handleOpenScanExpense}
+                onEditExpense={handleEditExpense}
+                onDeleteExpense={handleDeleteExpense}
+                onAddComment={handleAddComment}
+                onDeleteComment={handleDeleteComment}
+                onEditSettlementProof={handleEditSettlementProof}
+                onExportCsv={handleExportCsv}
+                onOpenExportPdf={() => setPdfModalOpen(true)}
+              />
+            </div>
+
+            <div className="space-y-6 lg:col-span-5">
+              <TransfersPanel
+                transfers={transfers}
+                hasExpenses={tripReceiptCount > 0}
+                currency={trip.currency}
+                summaryText={summaryText}
+                onMarkPaid={handleMarkPaid}
+              />
+
+              <BalancesPanel
+                balances={balances}
+                currency={trip.currency}
+                onAddFriend={handleAddFriend}
+                onRemoveFriend={handleRemoveFriend}
+              />
+
+              <RecurringExpensesPanel
+                recurringExpenses={recurringExpenses}
+                friends={trip.friends}
+                currency={trip.currency}
+                tripStartDate={tripDates.startDate}
+                tripEndDate={tripDates.endDate}
+                onOpenAddRecurring={handleOpenAddRecurring}
+                onEditRecurring={handleEditRecurring}
+                onToggleRecurring={handleToggleRecurring}
+                onDeleteRecurring={handleDeleteRecurring}
+                onRestoreSkipped={handleRestoreSkippedRecurring}
+              />
+
+              <TripChecklistPanel
+                items={trip.checklist ?? []}
+                friends={trip.friends}
+                onAddItem={handleAddChecklistItem}
+                onToggleItem={handleToggleChecklistItem}
+                onAssignItem={handleAssignChecklistItem}
+                onDeleteItem={handleDeleteChecklistItem}
+                onClearCompleted={handleClearCompletedChecklist}
+              />
+            </div>
+          </div>
+        )}
       </main>
 
       <ExpenseModal
@@ -764,6 +864,15 @@ export default function App() {
         currency={trip.currency}
         onClose={() => setSettlementModalTarget(null)}
         onConfirm={handleConfirmSettlementPayment}
+      />
+
+      <PdfExportModal
+        isOpen={pdfModalOpen}
+        trip={trip}
+        balances={balances}
+        transfers={transfers}
+        categoryBreakdown={categoryBreakdown}
+        onClose={() => setPdfModalOpen(false)}
       />
     </div>
   );

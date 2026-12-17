@@ -83,15 +83,33 @@ export interface ChecklistItem {
   createdAt: string; // ISO timestamp
 }
 
+export type TripMilestoneKind =
+  | 'departure'
+  | 'lodging'
+  | 'activity'
+  | 'settlement'
+  | 'custom';
+
+export interface TripMilestone {
+  id: string;
+  date: string; // YYYY-MM-DD
+  time?: string; // HH:MM optional
+  title: string;
+  kind: TripMilestoneKind;
+  location?: string;
+}
+
 export interface TripState {
   tripName: string;
   currency: CurrencyCode;
   startDate?: string; // YYYY-MM-DD inclusive trip start
   endDate?: string; // YYYY-MM-DD inclusive trip end
+  budgetLimitMinor?: number; // Optional total group spending cap in base currency minor units
   friends: Friend[];
   expenses: Expense[];
   recurringExpenses?: RecurringExpense[];
   checklist?: ChecklistItem[];
+  milestones?: TripMilestone[];
 }
 
 export interface PersonBalance {

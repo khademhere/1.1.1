@@ -1,4 +1,9 @@
-import type { ChecklistItem, RecurringExpense, TripState } from '../types/trip';
+import type {
+  ChecklistItem,
+  RecurringExpense,
+  TripMilestone,
+  TripState,
+} from '../types/trip';
 import { addDaysIso, syncRecurringExpenses } from '../utils/recurring';
 
 export function createDemoTrip(): TripState {
@@ -164,11 +169,71 @@ export function createDemoTrip(): TripState {
     },
   ];
 
+  const milestones: TripMilestone[] = [
+    {
+      id: 'ms-1',
+      date: '2026-11-14',
+      time: '09:15',
+      title: 'Shinkansen departs Tokyo Station for Kyoto',
+      kind: 'departure',
+      location: 'Tokyo → Kyoto',
+    },
+    {
+      id: 'ms-2',
+      date: '2026-11-14',
+      time: '15:00',
+      title: 'Check-in at Gion Machiya Townhouse',
+      kind: 'lodging',
+      location: 'Gion, Kyoto',
+    },
+    {
+      id: 'ms-3',
+      date: '2026-11-15',
+      time: '19:30',
+      title: 'Pontocho Alley Izakaya group dinner',
+      kind: 'activity',
+      location: 'Pontocho Alley',
+    },
+    {
+      id: 'ms-4',
+      date: '2026-11-16',
+      time: '08:45',
+      title: 'Arashiyama Bamboo Grove cycling & matcha',
+      kind: 'activity',
+      location: 'Arashiyama',
+    },
+    {
+      id: 'ms-5',
+      date: '2026-11-16',
+      time: '16:00',
+      title: 'Check-in at Hakone Onsen Ryokan',
+      kind: 'lodging',
+      location: 'Hakone',
+    },
+    {
+      id: 'ms-6',
+      date: '2026-11-17',
+      time: '10:15',
+      title: 'Hakone Ropeway & Lake Ashi cruise',
+      kind: 'activity',
+      location: 'Owakudani',
+    },
+    {
+      id: 'ms-7',
+      date: '2026-11-27',
+      time: '14:00',
+      title: 'Airport express & return flight departure',
+      kind: 'departure',
+      location: 'Tokyo Haneda',
+    },
+  ];
+
   return {
     tripName: 'Kyoto & Hakone Autumn Trip',
     currency: 'USD',
     startDate,
     endDate,
+    budgetLimitMinor: 240000,
     friends: [
       { id: 'f-maya', name: 'Maya' },
       { id: 'f-liam', name: 'Liam' },
@@ -177,6 +242,7 @@ export function createDemoTrip(): TripState {
     ],
     recurringExpenses,
     checklist,
+    milestones,
     expenses: syncRecurringExpenses(
       manualExpenses,
       recurringExpenses,
@@ -201,5 +267,6 @@ export function createBlankTrip(): TripState {
     expenses: [],
     recurringExpenses: [],
     checklist: [],
+    milestones: [],
   };
 }

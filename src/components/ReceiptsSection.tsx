@@ -5,6 +5,7 @@ import {
   Check,
   Download,
   FilePlus2,
+  FileText,
   MessageSquare,
   Pencil,
   Plus,
@@ -52,6 +53,7 @@ interface ReceiptsSectionProps {
   onDeleteComment: (expenseId: string, commentId: string) => void;
   onEditSettlementProof?: (settlement: Expense) => void;
   onExportCsv: () => void;
+  onOpenExportPdf: () => void;
 }
 
 const CATEGORY_ICON_MAP: Record<ExpenseCategory, typeof BedDouble> = {
@@ -76,6 +78,7 @@ export function ReceiptsSection({
   onDeleteComment,
   onEditSettlementProof,
   onExportCsv,
+  onOpenExportPdf,
 }: ReceiptsSectionProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -321,7 +324,7 @@ export function ReceiptsSection({
                 Use Edit on any receipt to adjust participants, payer, or split.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -330,16 +333,16 @@ export function ReceiptsSection({
                   setTimeout(() => setExported(false), 2000);
                 }}
                 disabled={expenses.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 {exported ? (
                   <>
-                    <Check className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                    <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
                     <span className="text-emerald-700">Exported</span>
                   </>
                 ) : (
                   <>
-                    <Download className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                    <Download className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
                     <span>Export CSV</span>
                   </>
                 )}
@@ -347,11 +350,21 @@ export function ReceiptsSection({
 
               <button
                 type="button"
+                onClick={onOpenExportPdf}
+                data-testid="export-pdf-button"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <FileText className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                <span>Export PDF</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={onOpenScanExpense}
                 disabled={friends.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
-                <Camera className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                <Camera className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
                 <span>Scan Receipt</span>
               </button>
 
@@ -359,9 +372,9 @@ export function ReceiptsSection({
                 type="button"
                 onClick={onOpenAddExpense}
                 disabled={friends.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
-                <Plus className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                <Plus className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
                 <span>New Receipt</span>
               </button>
             </div>
