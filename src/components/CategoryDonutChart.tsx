@@ -111,6 +111,7 @@ export function CategoryDonutChart({
             }}
           />
           <Tooltip
+            wrapperStyle={{ zIndex: 20, pointerEvents: 'none' }}
             content={({ active, payload }) => {
               if (!active || !payload || payload.length === 0) return null;
               const item = payload[0]?.payload as PieDatum | undefined;
