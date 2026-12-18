@@ -8,6 +8,7 @@ import type {
   TripState,
 } from '../types/trip';
 import { formatMinorUnits } from './currency';
+import { computeItemizedSplit } from './itemizedSplit';
 
 export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   lodging: 'Lodging',
@@ -41,7 +42,10 @@ export function computeExpenseShares(
     return shares;
   }
 
-  if (expense.splitMode === 'custom' && expense.customSharesMinor) {
+  if (
+    (expense.splitMode === 'custom' || expense.splitMode === 'itemized') &&
+    expense.customSharesMinor
+  ) {
     let customSum = 0;
     for (const id of orderedParticipants) {
       const val = Math.max(0, Math.round(expense.customSharesMinor[id] ?? 0));
@@ -51,7 +55,24 @@ export function computeExpenseShares(
     if (customSum === expense.amountMinor) {
       return shares;
     }
-    // Fallback to equal split if custom shares are out of sync
+  }
+
+  if (expense.splitMode === 'itemized' && expense.lineItems && expense.lineItems.length > 0) {
+    const itemized = computeItemizedSplit({
+      lineItems: expense.lineItems,
+      taxMinor: expense.taxMinor,
+      tipMinor: expense.tipMinor,
+      friendOrderIds,
+      receiptCurrency: expense.originalCurrency,
+      exchangeRate: expense.exchangeRate,
+    });
+    const itemizedSum = Object.values(itemized.perPersonBaseSharesMinor).reduce(
+      (acc, v) => acc + v,
+      0,
+    );
+    if (itemizedSum === expense.amountMinor && itemizedSum > 0) {
+      return itemized.perPersonBaseSharesMinor;
+    }
   }
 
   const count = orderedParticipants.length;

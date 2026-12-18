@@ -1,8 +1,9 @@
-import { CalendarRange, LayoutGrid, Vote } from 'lucide-react';
+import { CalendarRange, CheckSquare, LayoutGrid, Vote } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { BalancesPanel } from './components/BalancesPanel';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ExpenseModal } from './components/ExpenseModal';
+import { PackingWorkspace } from './components/PackingWorkspace';
 import { PdfExportModal } from './components/PdfExportModal';
 import { ReceiptsSection } from './components/ReceiptsSection';
 import { RecurringExpensesPanel } from './components/RecurringExpensesPanel';
@@ -12,10 +13,10 @@ import {
   type SettlementConfirmPayload,
   type SettlementModalTarget,
 } from './components/SettlementPaymentModal';
-import { TopBar } from './components/TopBar';
+import { TopBar, type WorkspaceView } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
-import { TripChecklistPanel } from './components/TripChecklistPanel';
 import { TripHeader } from './components/TripHeader';
+import { TripManagerModal } from './components/TripManagerModal';
 import { TripPollsPanel } from './components/TripPollsPanel';
 import { TripTimelineView } from './components/TripTimelineView';
 import { createDemoTrip } from './data/demoTrip';
@@ -28,12 +29,16 @@ import type {
   RecurrenceFrequency,
   RecurringExpense,
   Transfer,
+  TripLibraryState,
   TripMemoryPhoto,
   TripMilestone,
   TripPoll,
   TripState,
 } from './types/trip';
-import { unassignDeletedFriendFromChecklist } from './utils/checklist';
+import {
+  computeChecklistStats,
+  unassignDeletedFriendFromChecklist,
+} from './utils/checklist';
 import { sanitizeBudgetLimitMinor } from './utils/budget';
 import {
   normalizeMemoryPhotos,
@@ -68,8 +73,21 @@ import {
 } from './utils/settlement';
 import { buildSettlementDescription } from './utils/settlementProof';
 import { collectTripTags, normalizeTagList } from './utils/tags';
+import {
+  LEGACY_TRIP_STORAGE_KEY,
+  LIBRARY_STORAGE_KEY,
+  addTripToLibrary,
+  createInitialLibrary,
+  createNewTripState,
+  deleteTripFromLibrary,
+  duplicateTripInLibrary,
+  getActiveTripEntry,
+  importTripsIntoLibrary,
+  switchActiveTrip,
+  updateActiveTrip,
+  type CreateTripInput,
+} from './utils/tripLibrary';
 
-const STORAGE_KEY = 'wayfare-split:trip-v1';
 const DAILY_SNAPSHOT_KEY = 'wayfare-split:daily-snapshot-v1';
 
 interface StoredDailySnapshot {
@@ -105,71 +123,32 @@ function loadPreviousDayBaseline(todayStr: string): DailySpendBaseline | null {
   }
 }
 
-function normalizeTripState(rawTrip: TripState): TripState {
-  const fallbackDates = deriveDefaultTripDates(rawTrip.expenses, getLocalDateString());
-  const startDate = isValidTripDate(rawTrip.startDate)
-    ? rawTrip.startDate
-    : fallbackDates.startDate;
-  const endDate =
-    isValidTripDate(rawTrip.endDate) && rawTrip.endDate >= startDate
-      ? rawTrip.endDate
-      : fallbackDates.endDate >= startDate
-        ? fallbackDates.endDate
-        : startDate;
-  const recurringExpenses = Array.isArray(rawTrip.recurringExpenses)
-    ? rawTrip.recurringExpenses
-    : [];
-  const checklist = Array.isArray(rawTrip.checklist) ? rawTrip.checklist : [];
-  const milestones = Array.isArray(rawTrip.milestones) ? rawTrip.milestones : [];
-  const memoryPhotos = normalizeMemoryPhotos(rawTrip.memoryPhotos);
-  const validFriendIds = new Set(rawTrip.friends.map((f) => f.id));
-  const polls = normalizePolls(rawTrip.polls, validFriendIds);
-
-  const budgetLimitMinor = sanitizeBudgetLimitMinor(rawTrip.budgetLimitMinor);
-
-  return {
-    ...rawTrip,
-    startDate,
-    endDate,
-    budgetLimitMinor,
-    recurringExpenses,
-    checklist,
-    milestones,
-    memoryPhotos,
-    polls,
-    expenses: syncRecurringExpenses(
-      rawTrip.expenses,
-      recurringExpenses,
-      startDate,
-      endDate,
-    ),
-  };
-}
-
-function loadInitialTrip(): TripState {
+function loadInitialLibrary(): TripLibraryState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as TripState;
-      if (
-        parsed &&
-        typeof parsed.tripName === 'string' &&
-        Array.isArray(parsed.friends) &&
-        Array.isArray(parsed.expenses)
-      ) {
-        return normalizeTripState(parsed);
-      }
-    }
+    const rawLibrary = window.localStorage.getItem(LIBRARY_STORAGE_KEY);
+    const rawLegacy = window.localStorage.getItem(LEGACY_TRIP_STORAGE_KEY);
+    return createInitialLibrary(rawLegacy, rawLibrary, getLocalDateString());
   } catch {
-    // Fallback to demo trip if storage is unavailable or corrupted
+    return createInitialLibrary(null, null, getLocalDateString());
   }
-  return createDemoTrip();
 }
 
 export default function App() {
-  const [trip, setTrip] = useState<TripState>(loadInitialTrip);
-  const [activeView, setActiveView] = useState<'ledger' | 'timeline' | 'polls'>('ledger');
+  const [library, setLibrary] = useState<TripLibraryState>(loadInitialLibrary);
+  const activeTripEntry = useMemo(() => getActiveTripEntry(library), [library]);
+  const trip = activeTripEntry.trip;
+
+  const setTrip = (updater: TripState | ((prev: TripState) => TripState)) => {
+    setLibrary((prevLib) =>
+      updateActiveTrip(prevLib, (prevTrip) =>
+        typeof updater === 'function' ? updater(prevTrip) : updater,
+      ),
+    );
+  };
+
+  const [activeView, setActiveView] = useState<WorkspaceView>('ledger');
   const [modalOpen, setModalOpen] = useState(false);
+  const [tripManagerOpen, setTripManagerOpen] = useState(false);
   const [converterOpen, setConverterOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [autoStartCamera, setAutoStartCamera] = useState(false);
@@ -185,11 +164,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trip));
+      window.localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify(library));
     } catch {
       // Ignore storage quota errors
     }
-  }, [trip]);
+  }, [library]);
 
   const totalSpendMinor = useMemo(
     () => computeTripSpendMinor(trip.expenses),
@@ -252,6 +231,11 @@ export default function App() {
   }, [trip.startDate, trip.endDate, trip.expenses, todayStr]);
 
   const recurringExpenses = trip.recurringExpenses ?? [];
+
+  const checklistStats = useMemo(
+    () => computeChecklistStats(trip.checklist ?? []),
+    [trip.checklist],
+  );
 
   const availableTags = useMemo(
     () => collectTripTags(trip.expenses, recurringExpenses),
@@ -815,16 +799,46 @@ export default function App() {
     setTrip((prev) => ({ ...prev, currency }));
   };
 
-  const handleResetDemo = () => {
-    setTrip(createDemoTrip());
+  const clearActiveModals = () => {
+    setModalOpen(false);
+    setAutoStartCamera(false);
+    setEditingExpense(null);
+    setEditingRecurring(null);
+    setSettlementModalTarget(null);
+    setPdfModalOpen(false);
   };
 
-  const handleStartBlank = () => {
-    setTrip((prev) => ({
-      ...prev,
-      expenses: [],
-      recurringExpenses: [],
-    }));
+  const handleSwitchTrip = (tripId: string) => {
+    clearActiveModals();
+    setLibrary((prev) => switchActiveTrip(prev, tripId));
+  };
+
+  const handleCreateTrip = (input: CreateTripInput) => {
+    clearActiveModals();
+    const newTrip = createNewTripState(input, todayStr);
+    setLibrary((prev) => addTripToLibrary(prev, newTrip).library);
+    setActiveView('ledger');
+  };
+
+  const handleAddSampleTrip = () => {
+    clearActiveModals();
+    setLibrary((prev) => addTripToLibrary(prev, createDemoTrip()).library);
+    setActiveView('ledger');
+  };
+
+  const handleDuplicateTrip = (tripId: string) => {
+    clearActiveModals();
+    setLibrary((prev) => duplicateTripInLibrary(prev, tripId)?.library ?? prev);
+  };
+
+  const handleDeleteTrip = (tripId: string) => {
+    clearActiveModals();
+    setLibrary((prev) => deleteTripFromLibrary(prev, tripId));
+  };
+
+  const handleImportTrips = (importedTrips: TripState[]) => {
+    clearActiveModals();
+    setLibrary((prev) => importTripsIntoLibrary(prev, importedTrips).library);
   };
 
   const handleExportCsv = () => {
@@ -844,9 +858,10 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col print:block print:min-h-0 print:bg-white">
       <div className="print:hidden">
         <TopBar
+          activeView={activeView}
+          onSelectView={setActiveView}
           onOpenAddExpense={handleOpenAddExpense}
           disabledAdd={trip.friends.length === 0}
-          onNavigateSection={() => setActiveView('ledger')}
         />
       </div>
 
@@ -862,13 +877,15 @@ export default function App() {
           totalSpendMinor={totalSpendMinor}
           spendingTrend={spendingTrend}
           transferCount={transfers.length}
+          trips={library.trips}
+          activeTripId={library.activeTripId}
+          onSwitchTrip={handleSwitchTrip}
+          onOpenTripManager={() => setTripManagerOpen(true)}
           onUpdateTripName={handleUpdateTripName}
           onUpdateTripDates={handleUpdateTripDates}
           onUpdateBudgetLimit={handleUpdateBudgetLimit}
           onChangeCurrency={handleChangeCurrency}
           onOpenConverter={() => setConverterOpen(true)}
-          onResetDemo={handleResetDemo}
-          onStartBlank={handleStartBlank}
         />
 
         {/* Workspace View Switcher Tabs */}
@@ -913,6 +930,25 @@ export default function App() {
             <button
               type="button"
               role="tab"
+              aria-selected={activeView === 'packing'}
+              data-testid="view-tab-packing"
+              onClick={() => setActiveView('packing')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:px-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeView === 'packing'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CheckSquare className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span className="tabular-nums">
+                Packing &amp; Prep
+                {checklistStats.pending > 0 ? ` (${checklistStats.pending})` : ''}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeView === 'polls'}
               data-testid="view-tab-polls"
               onClick={() => setActiveView('polls')}
@@ -945,6 +981,18 @@ export default function App() {
               onDeleteMemoryPhoto={handleDeleteMemoryPhoto}
               onEditExpense={handleEditExpense}
               onOpenAddExpense={handleOpenAddExpense}
+            />
+          </div>
+        ) : activeView === 'packing' ? (
+          <div className="mt-5">
+            <PackingWorkspace
+              items={trip.checklist ?? []}
+              friends={trip.friends}
+              onAddItem={handleAddChecklistItem}
+              onToggleItem={handleToggleChecklistItem}
+              onAssignItem={handleAssignChecklistItem}
+              onDeleteItem={handleDeleteChecklistItem}
+              onClearCompleted={handleClearCompletedChecklist}
             />
           </div>
         ) : activeView === 'polls' ? (
@@ -1011,20 +1059,22 @@ export default function App() {
                 onDeleteRecurring={handleDeleteRecurring}
                 onRestoreSkipped={handleRestoreSkippedRecurring}
               />
-
-              <TripChecklistPanel
-                items={trip.checklist ?? []}
-                friends={trip.friends}
-                onAddItem={handleAddChecklistItem}
-                onToggleItem={handleToggleChecklistItem}
-                onAssignItem={handleAssignChecklistItem}
-                onDeleteItem={handleDeleteChecklistItem}
-                onClearCompleted={handleClearCompletedChecklist}
-              />
             </div>
           </div>
         )}
       </main>
+
+      <TripManagerModal
+        isOpen={tripManagerOpen}
+        library={library}
+        onClose={() => setTripManagerOpen(false)}
+        onSwitchTrip={handleSwitchTrip}
+        onCreateTrip={handleCreateTrip}
+        onAddSampleTrip={handleAddSampleTrip}
+        onDuplicateTrip={handleDuplicateTrip}
+        onDeleteTrip={handleDeleteTrip}
+        onImportTrips={handleImportTrips}
+      />
 
       <ExpenseModal
         isOpen={modalOpen}

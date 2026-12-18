@@ -1,6 +1,13 @@
 export type ExpenseCategory = 'lodging' | 'meals' | 'transit' | 'other';
 
-export type SplitMode = 'equal' | 'custom';
+export type SplitMode = 'equal' | 'custom' | 'itemized';
+
+export interface ReceiptLineItem {
+  id: string;
+  label: string;
+  amountMinor: number; // Integer minor units in receipt currency (or trip currency when same)
+  participantIds: string[];
+}
 
 export type CurrencyCode = 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CAD' | 'AUD';
 
@@ -35,6 +42,9 @@ export interface Expense {
   participantIds: string[];
   splitMode: SplitMode;
   customSharesMinor?: Record<string, number>;
+  lineItems?: ReceiptLineItem[];
+  taxMinor?: number;
+  tipMinor?: number;
   date: string; // YYYY-MM-DD
   isSettlement?: boolean;
   originalCurrency?: CurrencyCode;
@@ -177,3 +187,16 @@ export interface TagSummary {
   totalMinor: number;
   count: number;
 }
+
+export interface TripLibraryEntry {
+  id: string;
+  updatedAt: string; // ISO timestamp
+  trip: TripState;
+}
+
+export interface TripLibraryState {
+  version: 1;
+  activeTripId: string;
+  trips: TripLibraryEntry[];
+}
+

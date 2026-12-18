@@ -1,22 +1,33 @@
 import { Plus } from 'lucide-react';
 
+export type WorkspaceView = 'ledger' | 'timeline' | 'packing' | 'polls';
+
 interface TopBarProps {
+  activeView: WorkspaceView;
+  onSelectView: (view: WorkspaceView) => void;
   onOpenAddExpense: () => void;
   disabledAdd?: boolean;
-  onNavigateSection?: () => void;
 }
 
+const NAV_ITEMS: Array<{ id: WorkspaceView; label: string }> = [
+  { id: 'ledger', label: 'Ledger' },
+  { id: 'timeline', label: 'Timeline' },
+  { id: 'packing', label: 'Packing' },
+  { id: 'polls', label: 'Polls' },
+];
+
 export function TopBar({
+  activeView,
+  onSelectView,
   onOpenAddExpense,
   disabledAdd = false,
-  onNavigateSection,
 }: TopBarProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
       <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-8 px-4 py-3.5 sm:px-6 lg:px-8">
         <a
           href="#overview"
-          onClick={onNavigateSection}
+          onClick={() => onSelectView('ledger')}
           className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 rounded"
         >
           Wayfare Split
@@ -26,41 +37,23 @@ export function TopBar({
           aria-label="Primary navigation"
           className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
         >
-          <a
-            href="#overview"
-            onClick={onNavigateSection}
-            className="whitespace-nowrap shrink-0 py-1 hover:text-slate-900 hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-          >
-            Overview
-          </a>
-          <a
-            href="#receipts"
-            onClick={onNavigateSection}
-            className="whitespace-nowrap shrink-0 py-1 hover:text-slate-900 hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-          >
-            Receipts
-          </a>
-          <a
-            href="#balances"
-            onClick={onNavigateSection}
-            className="whitespace-nowrap shrink-0 py-1 hover:text-slate-900 hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-          >
-            Balances
-          </a>
-          <a
-            href="#settle-up"
-            onClick={onNavigateSection}
-            className="whitespace-nowrap shrink-0 py-1 hover:text-slate-900 hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-          >
-            Settle Up
-          </a>
-          <a
-            href="#recurring"
-            onClick={onNavigateSection}
-            className="whitespace-nowrap shrink-0 py-1 hover:text-slate-900 hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-          >
-            Recurring
-          </a>
+          {NAV_ITEMS.map((item) => {
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectView(item.id)}
+                aria-current={active ? 'page' : undefined}
+                data-testid={`topnav-${item.id}`}
+                className={`whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded ${
+                  active ? 'font-semibold text-blue-700' : 'text-slate-600'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </nav>
 
         <div className="flex items-center shrink-0">

@@ -39,6 +39,7 @@ import {
   normalizeTagList,
   removeTagFromList,
 } from '../utils/tags';
+import { formatItemizedSummary } from '../utils/itemizedSplit';
 import { buildProofDownloadFilename } from '../utils/settlementProof';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { DailySpendBarChart } from './DailySpendBarChart';
@@ -94,12 +95,20 @@ export function ReceiptsSection({
   const [searchQuery, setSearchQuery] = useState('');
   const [exported, setExported] = useState(false);
   const [expandedCommentIds, setExpandedCommentIds] = useState<Record<string, boolean>>({});
+  const [expandedItemizedIds, setExpandedItemizedIds] = useState<Record<string, boolean>>({});
   const [expandedTagEditorId, setExpandedTagEditorId] = useState<string | null>(null);
   const [inlineTagDraft, setInlineTagDraft] = useState('');
   const [previewPhotoExpense, setPreviewPhotoExpense] = useState<Expense | null>(null);
 
   const toggleCommentThread = (expenseId: string) => {
     setExpandedCommentIds((prev) => ({
+      ...prev,
+      [expenseId]: !prev[expenseId],
+    }));
+  };
+
+  const toggleItemizedDetails = (expenseId: string) => {
+    setExpandedItemizedIds((prev) => ({
       ...prev,
       [expenseId]: !prev[expenseId],
     }));
@@ -224,6 +233,9 @@ export function ReceiptsSection({
   };
 
   const formatPerShareSummary = (exp: Expense): string => {
+    if (exp.splitMode === 'itemized') {
+      return formatItemizedSummary(exp.lineItems, exp.taxMinor, exp.tipMinor);
+    }
     if (exp.splitMode === 'custom') {
       return 'Custom split';
     }
@@ -641,9 +653,23 @@ export function ReceiptsSection({
                         <p className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
                           {formatMinorUnits(exp.amountMinor, currency)}
                         </p>
-                        <p className="font-mono text-xs text-slate-500 tabular-nums">
-                          {formatPerShareSummary(exp)}
-                        </p>
+                        {exp.splitMode === 'itemized' &&
+                        exp.lineItems &&
+                        exp.lineItems.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleItemizedDetails(exp.id)}
+                            aria-expanded={Boolean(expandedItemizedIds[exp.id])}
+                            data-testid={`toggle-itemized-${exp.id}`}
+                            className="font-mono text-xs text-blue-700 hover:underline tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                          >
+                            {formatPerShareSummary(exp)}
+                          </button>
+                        ) : (
+                          <p className="font-mono text-xs text-slate-500 tabular-nums">
+                            {formatPerShareSummary(exp)}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1">
@@ -711,6 +737,66 @@ export function ReceiptsSection({
                       </div>
                     </div>
                   </div>
+
+                  {exp.splitMode === 'itemized' &&
+                    exp.lineItems &&
+                    exp.lineItems.length > 0 &&
+                    expandedItemizedIds[exp.id] && (
+                      <div
+                        data-testid={`itemized-details-${exp.id}`}
+                        className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between font-medium text-slate-700">
+                          <span>Itemized Receipt Breakdown</span>
+                          <span className="font-mono text-slate-500 tabular-nums">
+                            {exp.originalCurrency ?? currency}
+                          </span>
+                        </div>
+                        <ul className="divide-y divide-slate-200/70">
+                          {exp.lineItems.map((item) => {
+                            const itemCurrency = exp.originalCurrency ?? currency;
+                            const names = item.participantIds
+                              .map((id) => friendMap.get(id))
+                              .filter((n): n is string => Boolean(n));
+                            return (
+                              <li
+                                key={item.id}
+                                className="flex items-center justify-between gap-3 py-1.5"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-medium text-slate-800">
+                                    {item.label}
+                                  </span>
+                                  <span className="ml-2 text-slate-500">
+                                    ({names.join(', ')})
+                                  </span>
+                                </div>
+                                <span className="font-mono font-medium text-slate-900 tabular-nums shrink-0">
+                                  {formatMinorUnits(item.amountMinor, itemCurrency)}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {((exp.taxMinor ?? 0) > 0 || (exp.tipMinor ?? 0) > 0) && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-slate-600 font-mono tabular-nums">
+                            <span>
+                              Tax:{' '}
+                              {formatMinorUnits(
+                                exp.taxMinor ?? 0,
+                                exp.originalCurrency ?? currency,
+                              )}{' '}
+                              · Tip:{' '}
+                              {formatMinorUnits(
+                                exp.tipMinor ?? 0,
+                                exp.originalCurrency ?? currency,
+                              )}
+                            </span>
+                            <span>Proportional to item shares</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                   {onUpdateExpenseTags && expandedTagEditorId === exp.id && (
                     <div

@@ -19,6 +19,7 @@ import {
 interface TripChecklistPanelProps {
   items: ChecklistItem[];
   friends: Friend[];
+  fullHeight?: boolean;
   onAddItem: (item: {
     title: string;
     category: ChecklistCategory;
@@ -33,6 +34,7 @@ interface TripChecklistPanelProps {
 export function TripChecklistPanel({
   items,
   friends,
+  fullHeight = false,
   onAddItem,
   onToggleItem,
   onAssignItem,
@@ -334,7 +336,7 @@ export function TripChecklistPanel({
         </div>
       ) : (
         <ul
-          className="divide-y divide-slate-100 max-h-96 overflow-y-auto"
+          className={`divide-y divide-slate-100 ${fullHeight ? '' : 'max-h-96 overflow-y-auto'}`}
           data-testid="checklist-items"
         >
           {filteredItems.map((item) => {

@@ -4,16 +4,15 @@ import {
   ArrowLeftRight,
   Calendar,
   Check,
+  Layers,
   Minus,
   Pencil,
-  RotateCcw,
   Target,
-  Trash2,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { CurrencyCode } from '../types/trip';
+import type { CurrencyCode, TripLibraryEntry } from '../types/trip';
 import {
   computeBudgetStatus,
   formatBudgetPercent,
@@ -44,13 +43,15 @@ interface TripHeaderProps {
   totalSpendMinor: number;
   spendingTrend: SpendingTrend;
   transferCount: number;
+  trips: TripLibraryEntry[];
+  activeTripId: string;
+  onSwitchTrip: (tripId: string) => void;
+  onOpenTripManager: () => void;
   onUpdateTripName: (name: string) => void;
   onUpdateTripDates: (startDate: string, endDate: string) => void;
   onUpdateBudgetLimit: (limitMinor?: number) => void;
   onChangeCurrency: (currency: CurrencyCode) => void;
   onOpenConverter: () => void;
-  onResetDemo: () => void;
-  onStartBlank: () => void;
 }
 
 export function TripHeader({
@@ -64,13 +65,15 @@ export function TripHeader({
   totalSpendMinor,
   spendingTrend,
   transferCount,
+  trips,
+  activeTripId,
+  onSwitchTrip,
+  onOpenTripManager,
   onUpdateTripName,
   onUpdateTripDates,
   onUpdateBudgetLimit,
   onChangeCurrency,
   onOpenConverter,
-  onResetDemo,
-  onStartBlank,
 }: TripHeaderProps) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(tripName);
@@ -85,6 +88,13 @@ export function TripHeader({
     budgetLimitMinor ? formatMinorUnitsInput(budgetLimitMinor, currency) : '',
   );
   const [budgetError, setBudgetError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraftTitle(tripName);
+    setIsEditingTitle(false);
+    setIsEditingDates(false);
+    setIsEditingBudget(false);
+  }, [activeTripId, tripName]);
 
   useEffect(() => {
     setDraftStart(startDate);
@@ -280,9 +290,42 @@ export function TripHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {trips.length > 1 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="trip-switcher-select" className="sr-only">
+                Switch active trip
+              </label>
+              <select
+                id="trip-switcher-select"
+                data-testid="trip-switcher-select"
+                value={activeTripId}
+                onChange={(e) => onSwitchTrip(e.target.value)}
+                className="max-w-[13rem] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-800 transition-colors hover:border-slate-300 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              >
+                {trips.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.trip.tripName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenTripManager}
+            data-testid="open-trip-manager"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            <Layers className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+            <span className="tabular-nums">
+              Trips ({trips.length})
+            </span>
+          </button>
+
           <div className="flex items-center gap-2">
-            <label htmlFor="currency-select" className="text-xs font-medium text-slate-600">
-              Currency
+            <label htmlFor="currency-select" className="sr-only">
+              Trip currency
             </label>
             <select
               id="currency-select"
@@ -307,26 +350,6 @@ export function TripHeader({
             <ArrowLeftRight className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
             <span>FX Converter</span>
           </button>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onResetDemo}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <RotateCcw className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              <span>Load Sample Trip</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onStartBlank}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Trash2 className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              <span>Clear Receipts</span>
-            </button>
-          </div>
         </div>
       </div>
 
