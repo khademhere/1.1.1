@@ -109,6 +109,26 @@ export interface TripMemoryPhoto {
   createdAt: string; // ISO timestamp
 }
 
+export type PollCategory = 'activity' | 'restaurant' | 'dates';
+
+export interface PollOption {
+  id: string;
+  label: string;
+  detail?: string;
+  voterIds: string[];
+}
+
+export interface TripPoll {
+  id: string;
+  question: string;
+  category: PollCategory;
+  allowMultiple: boolean;
+  closed: boolean;
+  createdById?: string;
+  createdAt: string; // ISO timestamp
+  options: PollOption[];
+}
+
 export interface TripState {
   tripName: string;
   currency: CurrencyCode;
@@ -121,6 +141,7 @@ export interface TripState {
   checklist?: ChecklistItem[];
   milestones?: TripMilestone[];
   memoryPhotos?: TripMemoryPhoto[];
+  polls?: TripPoll[];
 }
 
 export interface PersonBalance {

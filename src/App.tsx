@@ -1,4 +1,4 @@
-import { CalendarRange, LayoutGrid } from 'lucide-react';
+import { CalendarRange, LayoutGrid, Vote } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { BalancesPanel } from './components/BalancesPanel';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
@@ -16,6 +16,7 @@ import { TopBar } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
 import { TripChecklistPanel } from './components/TripChecklistPanel';
 import { TripHeader } from './components/TripHeader';
+import { TripPollsPanel } from './components/TripPollsPanel';
 import { TripTimelineView } from './components/TripTimelineView';
 import { createDemoTrip } from './data/demoTrip';
 import type {
@@ -23,11 +24,13 @@ import type {
   ChecklistItem,
   CurrencyCode,
   Expense,
+  PollCategory,
   RecurrenceFrequency,
   RecurringExpense,
   Transfer,
   TripMemoryPhoto,
   TripMilestone,
+  TripPoll,
   TripState,
 } from './types/trip';
 import { unassignDeletedFriendFromChecklist } from './utils/checklist';
@@ -37,6 +40,13 @@ import {
   pruneDeletedMilestoneFromPhotos,
   unassignDeletedFriendFromPhotos,
 } from './utils/memoryPhotos';
+import {
+  addOptionToPoll,
+  normalizePolls,
+  pruneDeletedFriendFromPolls,
+  removeOptionFromPoll,
+  togglePollVote,
+} from './utils/polls';
 import {
   addExpenseComment,
   deleteExpenseComment,
@@ -112,6 +122,8 @@ function normalizeTripState(rawTrip: TripState): TripState {
   const checklist = Array.isArray(rawTrip.checklist) ? rawTrip.checklist : [];
   const milestones = Array.isArray(rawTrip.milestones) ? rawTrip.milestones : [];
   const memoryPhotos = normalizeMemoryPhotos(rawTrip.memoryPhotos);
+  const validFriendIds = new Set(rawTrip.friends.map((f) => f.id));
+  const polls = normalizePolls(rawTrip.polls, validFriendIds);
 
   const budgetLimitMinor = sanitizeBudgetLimitMinor(rawTrip.budgetLimitMinor);
 
@@ -124,6 +136,7 @@ function normalizeTripState(rawTrip: TripState): TripState {
     checklist,
     milestones,
     memoryPhotos,
+    polls,
     expenses: syncRecurringExpenses(
       rawTrip.expenses,
       recurringExpenses,
@@ -155,7 +168,7 @@ function loadInitialTrip(): TripState {
 
 export default function App() {
   const [trip, setTrip] = useState<TripState>(loadInitialTrip);
-  const [activeView, setActiveView] = useState<'ledger' | 'timeline'>('ledger');
+  const [activeView, setActiveView] = useState<'ledger' | 'timeline' | 'polls'>('ledger');
   const [modalOpen, setModalOpen] = useState(false);
   const [converterOpen, setConverterOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
@@ -478,6 +491,7 @@ export default function App() {
           prev.memoryPhotos ?? [],
           friendId,
         ),
+        polls: pruneDeletedFriendFromPolls(prev.polls ?? [], friendId),
         expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
       };
     });
@@ -660,6 +674,89 @@ export default function App() {
     }));
   };
 
+  const handleCreatePoll = (input: {
+    question: string;
+    category: PollCategory;
+    allowMultiple: boolean;
+    createdById?: string;
+    options: { label: string; detail?: string }[];
+  }) => {
+    const baseStamp = Date.now();
+    const newPoll: TripPoll = {
+      id: `poll-${baseStamp}-${Math.random().toString(36).slice(2, 6)}`,
+      question: input.question,
+      category: input.category,
+      allowMultiple: input.allowMultiple,
+      closed: false,
+      createdById: input.createdById,
+      createdAt: new Date().toISOString(),
+      options: input.options.map((opt, idx) => ({
+        id: `opt-${baseStamp}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        label: opt.label,
+        detail: opt.detail,
+        voterIds: [],
+      })),
+    };
+    setTrip((prev) => ({
+      ...prev,
+      polls: [newPoll, ...(prev.polls ?? [])],
+    }));
+  };
+
+  const handleTogglePollVote = (
+    pollId: string,
+    optionId: string,
+    voterId: string,
+  ) => {
+    setTrip((prev) => ({
+      ...prev,
+      polls: (prev.polls ?? []).map((poll) =>
+        poll.id === pollId ? togglePollVote(poll, optionId, voterId) : poll,
+      ),
+    }));
+  };
+
+  const handleAddPollOption = (
+    pollId: string,
+    label: string,
+    detail?: string,
+  ) => {
+    const optionId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setTrip((prev) => ({
+      ...prev,
+      polls: (prev.polls ?? []).map((poll) =>
+        poll.id === pollId
+          ? addOptionToPoll(poll, optionId, label, detail)
+          : poll,
+      ),
+    }));
+  };
+
+  const handleRemovePollOption = (pollId: string, optionId: string) => {
+    setTrip((prev) => ({
+      ...prev,
+      polls: (prev.polls ?? []).map((poll) =>
+        poll.id === pollId ? removeOptionFromPoll(poll, optionId) : poll,
+      ),
+    }));
+  };
+
+  const handleTogglePollClosed = (pollId: string) => {
+    setTrip((prev) => ({
+      ...prev,
+      polls: (prev.polls ?? []).map((poll) =>
+        poll.id === pollId ? { ...poll, closed: !poll.closed } : poll,
+      ),
+    }));
+  };
+
+  const handleDeletePoll = (pollId: string) => {
+    setTrip((prev) => ({
+      ...prev,
+      polls: (prev.polls ?? []).filter((poll) => poll.id !== pollId),
+    }));
+  };
+
   const handleUpdateTripName = (tripName: string) => {
     setTrip((prev) => ({ ...prev, tripName }));
   };
@@ -753,7 +850,7 @@ export default function App() {
           <div
             role="tablist"
             aria-label="Trip workspace view"
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 p-1"
+            className="flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-200/70 p-1 sm:inline-flex"
           >
             <button
               type="button"
@@ -761,7 +858,7 @@ export default function App() {
               aria-selected={activeView === 'ledger'}
               data-testid="view-tab-ledger"
               onClick={() => setActiveView('ledger')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:px-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 activeView === 'ledger'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -777,7 +874,7 @@ export default function App() {
               aria-selected={activeView === 'timeline'}
               data-testid="view-tab-timeline"
               onClick={() => setActiveView('timeline')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:px-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                 activeView === 'timeline'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -785,6 +882,25 @@ export default function App() {
             >
               <CalendarRange className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
               <span>Trip Timeline</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'polls'}
+              data-testid="view-tab-polls"
+              onClick={() => setActiveView('polls')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:px-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeView === 'polls'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Vote className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span className="tabular-nums">
+                Group Polls
+                {(trip.polls?.length ?? 0) > 0 ? ` (${trip.polls?.length})` : ''}
+              </span>
             </button>
           </div>
         </div>
@@ -803,6 +919,19 @@ export default function App() {
               onDeleteMemoryPhoto={handleDeleteMemoryPhoto}
               onEditExpense={handleEditExpense}
               onOpenAddExpense={handleOpenAddExpense}
+            />
+          </div>
+        ) : activeView === 'polls' ? (
+          <div className="mt-5">
+            <TripPollsPanel
+              polls={trip.polls ?? []}
+              friends={trip.friends}
+              onCreatePoll={handleCreatePoll}
+              onToggleVote={handleTogglePollVote}
+              onAddOption={handleAddPollOption}
+              onRemoveOption={handleRemovePollOption}
+              onToggleClosed={handleTogglePollClosed}
+              onDeletePoll={handleDeletePoll}
             />
           </div>
         ) : (

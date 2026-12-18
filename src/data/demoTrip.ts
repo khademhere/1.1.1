@@ -2,6 +2,7 @@ import type {
   ChecklistItem,
   RecurringExpense,
   TripMilestone,
+  TripPoll,
   TripState,
 } from '../types/trip';
 import { addDaysIso, syncRecurringExpenses } from '../utils/recurring';
@@ -228,6 +229,90 @@ export function createDemoTrip(): TripState {
     },
   ];
 
+  const polls: TripPoll[] = [
+    {
+      id: 'poll-1',
+      question: 'Which morning excursion should we prioritize in Kyoto?',
+      category: 'activity',
+      allowMultiple: true,
+      closed: false,
+      createdById: 'f-maya',
+      createdAt: '2026-11-12T10:15:00Z',
+      options: [
+        {
+          id: 'opt-act-1',
+          label: 'Fushimi Inari sunrise summit hike',
+          detail: '06:30 start · beats tour crowds',
+          voterIds: ['f-maya', 'f-priya', 'f-liam'],
+        },
+        {
+          id: 'opt-act-2',
+          label: 'Philosopher’s Path & Nanzen-ji walk',
+          detail: 'Flat canal trail · autumn maples',
+          voterIds: ['f-maya', 'f-noah'],
+        },
+        {
+          id: 'opt-act-3',
+          label: 'Uji green tea tasting & Byodoin Temple',
+          detail: 'Half-day JR Nara Line trip',
+          voterIds: ['f-priya'],
+        },
+      ],
+    },
+    {
+      id: 'poll-2',
+      question: 'Where should we book our final Kyoto group dinner?',
+      category: 'restaurant',
+      allowMultiple: false,
+      closed: false,
+      createdById: 'f-priya',
+      createdAt: '2026-11-12T12:40:00Z',
+      options: [
+        {
+          id: 'opt-rest-1',
+          label: 'Gion Karyo seasonal kaiseki',
+          detail: '¥9,500 pp · private tatami room',
+          voterIds: ['f-maya', 'f-priya'],
+        },
+        {
+          id: 'opt-rest-2',
+          label: 'Kichi Kichi Omurice & Pontocho',
+          detail: 'Casual · walk-in counter seating',
+          voterIds: ['f-liam'],
+        },
+        {
+          id: 'opt-rest-3',
+          label: 'Nishiki Charcoal Yakitori',
+          detail: 'Shared plates · vegetarian skewers',
+          voterIds: [],
+        },
+      ],
+    },
+    {
+      id: 'poll-3',
+      question: 'Best window for our Hakone side trip & Tokyo return?',
+      category: 'dates',
+      allowMultiple: false,
+      closed: false,
+      createdById: 'f-liam',
+      createdAt: '2026-11-11T19:00:00Z',
+      options: [
+        {
+          id: 'opt-date-1',
+          label: 'Nov 16 – Nov 18 (Mon–Wed)',
+          detail: 'Lower weekday ryokan rates',
+          voterIds: ['f-maya', 'f-liam', 'f-priya'],
+        },
+        {
+          id: 'opt-date-2',
+          label: 'Nov 20 – Nov 22 (Fri–Sun)',
+          detail: 'More time in Kyoto first',
+          voterIds: ['f-noah'],
+        },
+      ],
+    },
+  ];
+
   return {
     tripName: 'Kyoto & Hakone Autumn Trip',
     currency: 'USD',
@@ -244,6 +329,7 @@ export function createDemoTrip(): TripState {
     checklist,
     milestones,
     memoryPhotos: [],
+    polls,
     expenses: syncRecurringExpenses(
       manualExpenses,
       recurringExpenses,
@@ -270,5 +356,6 @@ export function createBlankTrip(): TripState {
     checklist: [],
     milestones: [],
     memoryPhotos: [],
+    polls: [],
   };
 }
