@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 
-export type WorkspaceView = 'ledger' | 'timeline' | 'packing' | 'polls';
+export type WorkspaceView = 'ledger' | 'timeline' | 'packing' | 'polls' | 'activity';
 
 interface TopBarProps {
   activeView: WorkspaceView;
@@ -14,6 +14,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceView; label: string }> = [
   { id: 'timeline', label: 'Timeline' },
   { id: 'packing', label: 'Packing' },
   { id: 'polls', label: 'Polls' },
+  { id: 'activity', label: 'Activity' },
 ];
 
 export function TopBar({

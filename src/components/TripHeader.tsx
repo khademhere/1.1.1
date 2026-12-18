@@ -11,9 +11,10 @@ import {
   Target,
   TrendingDown,
   TrendingUp,
+  UserCheck,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { CurrencyCode, TripLibraryEntry } from '../types/trip';
+import type { CurrencyCode, Friend, TripLibraryEntry } from '../types/trip';
 import {
   computeBudgetStatus,
   formatBudgetPercent,
@@ -46,11 +47,16 @@ interface TripHeaderProps {
   transferCount: number;
   trips: TripLibraryEntry[];
   activeTripId: string;
+  friends: Friend[];
+  myFriendId?: string | null;
+  currentUserUid?: string | null;
+  memberProfiles?: Record<string, string>;
   isCloudSynced: boolean;
   isSignedIn: boolean;
   onSwitchTrip: (tripId: string) => void;
   onOpenTripManager: () => void;
   onOpenCloudSync: () => void;
+  onClaimFriend: (friendId: string) => { ok: boolean; error?: string };
   onUpdateTripName: (name: string) => void;
   onUpdateTripDates: (startDate: string, endDate: string) => void;
   onUpdateBudgetLimit: (limitMinor?: number) => void;
@@ -71,11 +77,16 @@ export function TripHeader({
   transferCount,
   trips,
   activeTripId,
+  friends,
+  myFriendId,
+  currentUserUid,
+  memberProfiles,
   isCloudSynced,
   isSignedIn,
   onSwitchTrip,
   onOpenTripManager,
   onOpenCloudSync,
+  onClaimFriend,
   onUpdateTripName,
   onUpdateTripDates,
   onUpdateBudgetLimit,
@@ -211,6 +222,41 @@ export function TripHeader({
                 {durationDays === 1 ? 'day' : 'days'})
               </span>
             </button>
+            {friends.length > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <label
+                  htmlFor="header-claim-profile"
+                  className="inline-flex items-center gap-1 text-slate-600"
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                  <span>You:</span>
+                  <select
+                    id="header-claim-profile"
+                    data-testid="header-claim-profile"
+                    value={myFriendId ?? ''}
+                    onChange={(e) => {
+                      onClaimFriend(e.target.value);
+                    }}
+                    aria-label="Claim your traveler profile"
+                    className="rounded border border-transparent bg-transparent py-0 pr-1 text-xs font-semibold text-blue-700 hover:border-slate-200 hover:bg-white focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  >
+                    <option value="">Claim profile...</option>
+                    {friends.map((f) => {
+                      const claimedByOther = Object.entries(memberProfiles ?? {}).some(
+                        ([uid, fId]) => fId === f.id && uid !== currentUserUid,
+                      );
+                      return (
+                        <option key={f.id} value={f.id} disabled={claimedByOther}>
+                          {f.name}
+                          {claimedByOther ? ' (Taken)' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              </>
+            )}
           </div>
 
           {isEditingTitle ? (

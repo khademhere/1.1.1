@@ -12,6 +12,7 @@ import {
 interface ReceiptCommentsThreadProps {
   expense: Expense;
   friends: Friend[];
+  myFriendId?: string | null;
   onAddComment: (expenseId: string, authorId: string, body: string) => void;
   onDeleteComment: (expenseId: string, commentId: string) => void;
   onClose: () => void;
@@ -20,17 +21,27 @@ interface ReceiptCommentsThreadProps {
 export function ReceiptCommentsThread({
   expense,
   friends,
+  myFriendId,
   onAddComment,
   onDeleteComment,
   onClose,
 }: ReceiptCommentsThreadProps) {
-  const defaultAuthorId = friends.some((f) => f.id === expense.paidById)
-    ? expense.paidById
-    : (friends[0]?.id ?? '');
+  const defaultAuthorId =
+    myFriendId && friends.some((f) => f.id === myFriendId)
+      ? myFriendId
+      : friends.some((f) => f.id === expense.paidById)
+        ? expense.paidById
+        : (friends[0]?.id ?? '');
 
   const [authorId, setAuthorId] = useState(defaultAuthorId);
   const [body, setBody] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (myFriendId && friends.some((f) => f.id === myFriendId)) {
+      setAuthorId(myFriendId);
+    }
+  }, [myFriendId, friends]);
 
   useEffect(() => {
     if (!friends.some((f) => f.id === authorId)) {
@@ -106,7 +117,10 @@ export function ReceiptCommentsThread({
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
-                      <span className="font-semibold text-slate-900">{authorName}</span>
+                      <span className="font-semibold text-slate-900">
+                        {authorName}
+                        {comment.authorId === myFriendId ? ' (You)' : ''}
+                      </span>
                       {timestamp && (
                         <>
                           <span aria-hidden="true" className="text-slate-300">
@@ -162,6 +176,7 @@ export function ReceiptCommentsThread({
                 friends.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
+                    {f.id === myFriendId ? ' (You)' : ''}
                   </option>
                 ))
               )}

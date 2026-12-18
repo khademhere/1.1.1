@@ -26,6 +26,7 @@ import {
 interface TripPollsPanelProps {
   polls: TripPoll[];
   friends: Friend[];
+  myFriendId?: string | null;
   onCreatePoll: (input: {
     question: string;
     category: PollCategory;
@@ -62,6 +63,7 @@ function makeDraftOptionRows(): DraftOptionRow[] {
 export function TripPollsPanel({
   polls,
   friends,
+  myFriendId,
   onCreatePoll,
   onToggleVote,
   onAddOption,
@@ -69,8 +71,10 @@ export function TripPollsPanel({
   onToggleClosed,
   onDeletePoll,
 }: TripPollsPanelProps) {
-  const [activeVoterId, setActiveVoterId] = useState<string>(
-    () => friends[0]?.id ?? '',
+  const [activeVoterId, setActiveVoterId] = useState<string>(() =>
+    myFriendId && friends.some((f) => f.id === myFriendId)
+      ? myFriendId
+      : (friends[0]?.id ?? ''),
   );
   const [categoryFilter, setCategoryFilter] = useState<'all' | PollCategory>(
     'all',
@@ -98,14 +102,24 @@ export function TripPollsPanel({
   const [extraOptionError, setExtraOptionError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (myFriendId && friends.some((f) => f.id === myFriendId)) {
+      setActiveVoterId(myFriendId);
+    }
+  }, [myFriendId, friends]);
+
+  useEffect(() => {
     if (friends.length === 0) {
       setActiveVoterId('');
       return;
     }
     if (!friends.some((f) => f.id === activeVoterId)) {
-      setActiveVoterId(friends[0].id);
+      setActiveVoterId(
+        myFriendId && friends.some((f) => f.id === myFriendId)
+          ? myFriendId
+          : friends[0].id,
+      );
     }
-  }, [friends, activeVoterId]);
+  }, [friends, activeVoterId, myFriendId]);
 
   const validFriendIds = useMemo(
     () => new Set(friends.map((f) => f.id)),
@@ -271,6 +285,7 @@ export function TripPollsPanel({
                   {friends.map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.name}
+                      {f.id === myFriendId ? ' (You)' : ''}
                     </option>
                   ))}
                 </select>
@@ -660,7 +675,10 @@ export function TripPollsPanel({
                           <span aria-hidden="true" className="text-slate-300">
                             ·
                           </span>
-                          <span>By {createdByName}</span>
+                          <span>
+                            By {createdByName}
+                            {poll.createdById === myFriendId ? ' (You)' : ''}
+                          </span>
                         </>
                       )}
                     </div>
@@ -689,7 +707,11 @@ export function TripPollsPanel({
                         Boolean(activeVoterId) &&
                         opt.voterIds.includes(activeVoterId);
                       const voterNames = opt.voterIds
-                        .map((id) => friendNameMap.get(id))
+                        .map((id) => {
+                          const name = friendNameMap.get(id);
+                          if (!name) return undefined;
+                          return id === myFriendId ? `${name} (You)` : name;
+                        })
                         .filter((n): n is string => Boolean(n));
 
                       const outcomeLabel = entry.isLeading

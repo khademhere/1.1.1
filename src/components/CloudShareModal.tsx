@@ -25,6 +25,8 @@ interface CloudShareModalProps {
   activeEntry: TripLibraryEntry;
   cloudTrips: CloudTripSummary[];
   pendingInviteRaw: string | null;
+  myFriendId?: string | null;
+  onClaimFriend?: (friendId: string) => { ok: boolean; error?: string };
   onClose: () => void;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
@@ -43,6 +45,8 @@ export function CloudShareModal({
   activeEntry,
   cloudTrips,
   pendingInviteRaw,
+  myFriendId,
+  onClaimFriend,
   onClose,
   onSignIn,
   onSignOut,
@@ -415,6 +419,60 @@ export function CloudShareModal({
                     </button>
                   </div>
                 </div>
+              </div>
+            )}
+            {onClaimFriend && activeEntry.trip.friends.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <label
+                  htmlFor="cloud-modal-claim-profile"
+                  className="text-xs font-medium text-slate-700"
+                >
+                  Your traveler profile on this trip
+                </label>
+                <select
+                  id="cloud-modal-claim-profile"
+                  data-testid="cloud-modal-claim-profile"
+                  value={myFriendId ?? ''}
+                  onChange={(e) => {
+                    const result = onClaimFriend(e.target.value);
+                    if (!result.ok && result.error) {
+                      setStatusMessage({ kind: 'error', text: result.error });
+                    } else if (e.target.value) {
+                      const claimedName =
+                        activeEntry.trip.friends.find((f) => f.id === e.target.value)
+                          ?.name ?? 'Traveler';
+                      setStatusMessage({
+                        kind: 'success',
+                        text: `Claimed profile as ${claimedName}.`,
+                      });
+                    }
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                >
+                  <option value="">Not claimed</option>
+                  {activeEntry.trip.friends.map((friend) => {
+                    const ownerUid = Object.entries(
+                      activeEntry.trip.memberProfiles ?? {},
+                    ).find(([, claimedId]) => claimedId === friend.id)?.[0];
+                    const claimedByOther = Boolean(
+                      ownerUid && (!user || ownerUid !== user.uid),
+                    );
+                    return (
+                      <option
+                        key={friend.id}
+                        value={friend.id}
+                        disabled={claimedByOther}
+                      >
+                        {friend.name}
+                        {friend.id === myFriendId
+                          ? ' (You)'
+                          : claimedByOther
+                            ? ' (Claimed)'
+                            : ''}
+                      </option>
+                    );
+                  })}
+                </select>
               </div>
             )}
           </div>

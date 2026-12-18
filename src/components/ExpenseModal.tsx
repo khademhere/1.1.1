@@ -70,6 +70,7 @@ interface ExpenseModalProps {
   tripStartDate: string;
   tripEndDate: string;
   friends: Friend[];
+  myFriendId?: string | null;
   currency: CurrencyCode;
   availableTags?: string[];
   autoStartCamera?: boolean;
@@ -89,6 +90,7 @@ export function ExpenseModal({
   tripStartDate,
   tripEndDate,
   friends,
+  myFriendId,
   currency,
   availableTags = [],
   autoStartCamera = false,
@@ -247,7 +249,11 @@ export function ExpenseModal({
       setRateInput('');
       setPreserveEditRate(false);
       setCategory(initialSchedule === 'once' ? 'meals' : 'other');
-      setPaidById(friends[0]?.id ?? '');
+      const preferredPayerId =
+        myFriendId && friends.some((f) => f.id === myFriendId)
+          ? myFriendId
+          : (friends[0]?.id ?? '');
+      setPaidById(preferredPayerId);
       setDate(initialSchedule === 'once' ? today : tripStartDate);
       setParticipantIds(friends.map((f) => f.id));
       setSplitMode('equal');
@@ -287,6 +293,7 @@ export function ExpenseModal({
     initialSchedule,
     tripStartDate,
     friends,
+    myFriendId,
     currency,
     baseCurrencyConfig.decimals,
   ]);
@@ -1150,6 +1157,7 @@ export function ExpenseModal({
                 {friends.map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
+                    {f.id === myFriendId ? ' (You)' : ''}
                   </option>
                 ))}
               </select>
@@ -1496,6 +1504,7 @@ export function ExpenseModal({
                                 }`}
                               >
                                 {friend.name}
+                                {friend.id === myFriendId ? ' (You)' : ''}
                               </button>
                             );
                           })}
@@ -1633,6 +1642,7 @@ export function ExpenseModal({
                             <div className="min-w-0">
                               <span className="font-medium text-slate-800">
                                 {friend.name}
+                                {friend.id === myFriendId ? ' (You)' : ''}
                               </span>
                               <span className="ml-1.5 text-[11px] text-slate-500 font-mono tabular-nums">
                                 ({formatMinorUnits(receiptSub, receiptCurrency)} +{' '}
@@ -1706,6 +1716,7 @@ export function ExpenseModal({
                           />
                           <span className="truncate text-sm font-medium text-slate-800">
                             {friend.name}
+                            {friend.id === myFriendId ? ' (You)' : ''}
                           </span>
                         </label>
 

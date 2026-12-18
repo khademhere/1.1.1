@@ -1,6 +1,13 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { CalendarRange, CheckSquare, LayoutGrid, Vote } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CalendarRange,
+  CheckSquare,
+  History,
+  LayoutGrid,
+  Vote,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityFeedPanel, RecentActivityPreview } from './components/ActivityFeedPanel';
 import { BalancesPanel } from './components/BalancesPanel';
 import { CloudShareModal } from './components/CloudShareModal';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
@@ -22,6 +29,7 @@ import { TripHeader } from './components/TripHeader';
 import { TripManagerModal } from './components/TripManagerModal';
 import { TripPollsPanel } from './components/TripPollsPanel';
 import { TripTimelineView } from './components/TripTimelineView';
+import { UndoToast } from './components/UndoToast';
 import { createDemoTrip } from './data/demoTrip';
 import { auth } from './firebase';
 import {
@@ -50,18 +58,31 @@ import type {
   RecurrenceFrequency,
   RecurringExpense,
   Transfer,
+  TripActivityEntry,
+  TripActivityKind,
   TripLibraryEntry,
   TripLibraryState,
   TripMemoryPhoto,
   TripMilestone,
   TripPoll,
   TripState,
+  TripUndoPayload,
 } from './types/trip';
+import {
+  appendActivityEntry,
+  claimTravelerProfile,
+  createActivityEntry,
+  markActivityUndone,
+  pruneDeletedFriendFromMemberProfiles,
+  resolveActorLabel,
+  sanitizeExpenseForUndoSnapshot,
+} from './utils/activityLog';
 import {
   computeChecklistStats,
   unassignDeletedFriendFromChecklist,
 } from './utils/checklist';
 import { sanitizeBudgetLimitMinor } from './utils/budget';
+import { formatMinorUnits } from './utils/currency';
 import {
   normalizeMemoryPhotos,
   pruneDeletedMilestoneFromPhotos,
@@ -114,11 +135,32 @@ import {
 } from './utils/tripLibrary';
 
 const DAILY_SNAPSHOT_KEY = 'wayfare-split:daily-snapshot-v1';
+const LOCAL_IDENTITY_KEY = 'wayfare-split:local-identity-v1';
 
 interface StoredDailySnapshot {
   currentDate: string;
   currentTotalMinor: number;
   previousBaseline: DailySpendBaseline | null;
+}
+
+function loadLocalClaimedFriends(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_IDENTITY_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof k === 'string' && typeof v === 'string' && k && v) {
+        clean[k] = v;
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
 }
 
 function getLocalDateString(): string {
@@ -189,6 +231,11 @@ export default function App() {
   const [cloudTrips, setCloudTrips] = useState<CloudTripSummary[]>([]);
   const [pendingInviteRaw, setPendingInviteRaw] = useState<string | null>(null);
   const [selectedFriendId, setSelectedFriendId] = useState<string>('');
+  const [localClaimedFriends, setLocalClaimedFriends] = useState<Record<string, string>>(
+    loadLocalClaimedFriends,
+  );
+  const [lastUndoableEntry, setLastUndoableEntry] = useState<TripActivityEntry | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const todayStr = getLocalDateString();
   const [previousBaseline] = useState<DailySpendBaseline | null>(() =>
@@ -199,6 +246,92 @@ export default function App() {
     authReady && user && activeTripEntry.syncMode === 'cloud'
       ? activeTripEntry.cloudTripId ?? null
       : null;
+
+  const myFriendId = useMemo(() => {
+    const candidate = user
+      ? trip.memberProfiles?.[user.uid]
+      : localClaimedFriends[activeTripEntry.id];
+    return candidate && trip.friends.some((f) => f.id === candidate) ? candidate : null;
+  }, [user, trip.memberProfiles, trip.friends, localClaimedFriends, activeTripEntry.id]);
+
+  useEffect(() => {
+    if (myFriendId) {
+      setSelectedFriendId(myFriendId);
+    }
+  }, [myFriendId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        LOCAL_IDENTITY_KEY,
+        JSON.stringify(localClaimedFriends),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [localClaimedFriends]);
+
+  const dismissUndoToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setLastUndoableEntry(null);
+  }, []);
+
+  const showUndoToast = useCallback((entry: TripActivityEntry) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setLastUndoableEntry(entry);
+    toastTimerRef.current = window.setTimeout(() => {
+      setLastUndoableEntry(null);
+      toastTimerRef.current = null;
+    }, 8000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const buildActivityAppend = useCallback(
+    (
+      baseTrip: TripState,
+      input: {
+        kind: TripActivityKind;
+        summary: string;
+        detail?: string;
+        undoPayload?: TripUndoPayload;
+        actorFriendIdOverride?: string;
+        actorNameOverride?: string;
+      },
+    ): { entry: TripActivityEntry; activityLog: TripActivityEntry[] } => {
+      const actor = resolveActorLabel(
+        baseTrip,
+        user?.uid,
+        user?.displayName,
+        localClaimedFriends[activeTripEntry.id],
+      );
+      const entry = createActivityEntry({
+        kind: input.kind,
+        actorUid: user?.uid,
+        actorFriendId: input.actorFriendIdOverride ?? actor.actorFriendId,
+        actorName: input.actorNameOverride ?? actor.actorName,
+        summary: input.summary,
+        detail: input.detail,
+        undoPayload: input.undoPayload,
+      });
+      return {
+        entry,
+        activityLog: appendActivityEntry(baseTrip.activityLog, entry),
+      };
+    },
+    [user, localClaimedFriends, activeTripEntry.id],
+  );
 
   const syncMetadataForCloud = useCallback(
     (nextTrip: TripState) => {
@@ -537,12 +670,39 @@ export default function App() {
           authorUid: user?.uid,
         };
 
-    setTrip((prev) => ({
-      ...prev,
+    const payerName =
+      trip.friends.find((f) => f.id === savedExpense.paidById)?.name ?? 'Traveler';
+    const amountLabel = formatMinorUnits(savedExpense.amountMinor, trip.currency);
+    const { entry, activityLog } = buildActivityAppend(trip, {
+      kind: existingId && prevMatch ? 'expense-edited' : 'expense-added',
+      summary:
+        existingId && prevMatch
+          ? `Edited receipt "${savedExpense.description}"`
+          : `Added receipt "${savedExpense.description}"`,
+      detail: `${amountLabel} · Paid by ${payerName}`,
+      undoPayload:
+        existingId && prevMatch
+          ? {
+              kind: 'revert-edited-expense',
+              previousExpense: sanitizeExpenseForUndoSnapshot(prevMatch),
+              currentExpenseId: savedExpense.id,
+            }
+          : {
+              kind: 'remove-added-expense',
+              expenseId: savedExpense.id,
+            },
+    });
+
+    const nextTrip: TripState = {
+      ...trip,
       expenses: existingId
-        ? prev.expenses.map((exp) => (exp.id === existingId ? savedExpense : exp))
-        : [savedExpense, ...prev.expenses],
-    }));
+        ? trip.expenses.map((exp) => (exp.id === existingId ? savedExpense : exp))
+        : [savedExpense, ...trip.expenses],
+      activityLog,
+    };
+
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    showUndoToast(entry);
 
     if (activeCloudTripId && user) {
       void syncCloudExpenseSave(
@@ -551,6 +711,7 @@ export default function App() {
         savedExpense,
         !existingId,
       ).catch((err) => console.error('Failed to sync expense save:', err));
+      syncMetadataForCloud(nextTrip);
     }
   };
 
@@ -725,25 +886,124 @@ export default function App() {
         });
         const start = prev.startDate ?? tripDates.startDate;
         const end = prev.endDate ?? tripDates.endDate;
+        const { activityLog } = buildActivityAppend(prev, {
+          kind: 'expense-deleted',
+          summary: `Skipped recurring "${target.description}"`,
+          detail: target.date,
+        });
         return {
           ...prev,
           recurringExpenses: nextRules,
           expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
+          activityLog,
         };
       });
       return;
     }
 
-    setTrip((prev) => ({
-      ...prev,
-      expenses: prev.expenses.filter((exp) => exp.id !== expenseId),
-    }));
+    if (!target) return;
+
+    const isSettlement = Boolean(target.isSettlement);
+    const { entry, activityLog } = buildActivityAppend(trip, {
+      kind: isSettlement ? 'settlement-deleted' : 'expense-deleted',
+      summary: isSettlement
+        ? `Removed settlement "${target.description}"`
+        : `Deleted receipt "${target.description}"`,
+      detail: `${formatMinorUnits(target.amountMinor, trip.currency)} · ${target.date}`,
+      undoPayload: {
+        kind: 'restore-deleted-expense',
+        expense: sanitizeExpenseForUndoSnapshot(target),
+      },
+    });
+
+    const nextTrip: TripState = {
+      ...trip,
+      expenses: trip.expenses.filter((exp) => exp.id !== expenseId),
+      activityLog,
+    };
+
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    showUndoToast(entry);
 
     if (activeCloudTripId) {
       void syncCloudExpenseDelete(activeCloudTripId, expenseId).catch((err) =>
         console.error('Failed to sync expense delete:', err),
       );
+      syncMetadataForCloud(nextTrip);
     }
+  };
+
+  const handleClaimFriend = (
+    friendId: string,
+  ): { ok: boolean; error?: string } => {
+    const targetFriend = friendId
+      ? trip.friends.find((f) => f.id === friendId)
+      : undefined;
+
+    if (user) {
+      const result = claimTravelerProfile(
+        trip.memberProfiles,
+        trip.friends,
+        user.uid,
+        friendId,
+      );
+      if (!result.ok) {
+        return { ok: false, error: result.error };
+      }
+
+      setTripAndSyncMeta((prev) => {
+        if (!targetFriend) {
+          return {
+            ...prev,
+            memberProfiles: result.memberProfiles,
+          };
+        }
+        const { activityLog } = buildActivityAppend(prev, {
+          kind: 'traveler-claimed',
+          actorFriendIdOverride: targetFriend.id,
+          actorNameOverride: targetFriend.name,
+          summary: `${targetFriend.name} claimed their traveler profile`,
+          detail: user.email ?? undefined,
+        });
+        return {
+          ...prev,
+          memberProfiles: result.memberProfiles,
+          activityLog,
+        };
+      });
+      return { ok: true };
+    }
+
+    if (friendId && !targetFriend) {
+      return { ok: false, error: 'Selected traveler does not exist on this trip.' };
+    }
+
+    setLocalClaimedFriends((prev) => {
+      const next = { ...prev };
+      if (friendId) {
+        next[activeTripEntry.id] = friendId;
+      } else {
+        delete next[activeTripEntry.id];
+      }
+      return next;
+    });
+
+    if (targetFriend) {
+      setTripAndSyncMeta((prev) => {
+        const { activityLog } = buildActivityAppend(prev, {
+          kind: 'traveler-claimed',
+          actorFriendIdOverride: targetFriend.id,
+          actorNameOverride: targetFriend.name,
+          summary: `${targetFriend.name} selected as your profile`,
+        });
+        return {
+          ...prev,
+          activityLog,
+        };
+      });
+    }
+
+    return { ok: true };
   };
 
   const handleAddFriend = (rawName: string): { ok: boolean; error?: string } => {
@@ -758,14 +1018,29 @@ export default function App() {
       return { ok: false, error: `${name} is already on this trip.` };
     }
     const id = `f-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    setTripAndSyncMeta((prev) => ({
-      ...prev,
-      friends: [...prev.friends, { id, name }],
-    }));
+    setTripAndSyncMeta((prev) => {
+      const { activityLog } = buildActivityAppend(prev, {
+        kind: 'traveler-added',
+        summary: `Added traveler ${name}`,
+      });
+      return {
+        ...prev,
+        friends: [...prev.friends, { id, name }],
+        activityLog,
+      };
+    });
     return { ok: true };
   };
 
   const handleRemoveFriend = (friendId: string) => {
+    const removedName =
+      trip.friends.find((f) => f.id === friendId)?.name ?? 'Traveler';
+    setLocalClaimedFriends((prev) => {
+      if (prev[activeTripEntry.id] !== friendId) return prev;
+      const next = { ...prev };
+      delete next[activeTripEntry.id];
+      return next;
+    });
     setTripAndSyncMeta((prev) => {
       const nextFriends = prev.friends.filter((f) => f.id !== friendId);
       const nextRules = (prev.recurringExpenses ?? [])
@@ -777,9 +1052,17 @@ export default function App() {
         .filter((r) => r.participantIds.length > 0);
       const start = prev.startDate ?? tripDates.startDate;
       const end = prev.endDate ?? tripDates.endDate;
+      const { activityLog } = buildActivityAppend(prev, {
+        kind: 'trip-updated',
+        summary: `Removed traveler ${removedName}`,
+      });
       return {
         ...prev,
         friends: nextFriends,
+        memberProfiles: pruneDeletedFriendFromMemberProfiles(
+          prev.memberProfiles,
+          friendId,
+        ),
         recurringExpenses: nextRules,
         checklist: unassignDeletedFriendFromChecklist(prev.checklist ?? [], friendId),
         memoryPhotos: unassignDeletedFriendFromPhotos(
@@ -788,6 +1071,7 @@ export default function App() {
         ),
         polls: pruneDeletedFriendFromPolls(prev.polls ?? [], friendId),
         expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
+        activityLog,
       };
     });
   };
@@ -839,12 +1123,31 @@ export default function App() {
           }
         : undefined;
 
-      setTrip((prev) => ({
-        ...prev,
-        expenses: prev.expenses.map((exp) =>
+      const { entry, activityLog } = buildActivityAppend(trip, {
+        kind: 'settlement-recorded',
+        summary: `Updated settlement proof (${target.fromName} → ${target.toName})`,
+        detail: payload.method,
+        undoPayload: existingSettlement
+          ? {
+              kind: 'revert-edited-expense',
+              previousExpense: sanitizeExpenseForUndoSnapshot(existingSettlement),
+              currentExpenseId: existingSettlement.id,
+            }
+          : undefined,
+      });
+
+      const nextTrip: TripState = {
+        ...trip,
+        expenses: trip.expenses.map((exp) =>
           exp.id === target.expenseId && updatedSettlement ? updatedSettlement : exp,
         ),
-      }));
+        activityLog,
+      };
+
+      setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+      if (entry.undoPayload) {
+        showUndoToast(entry);
+      }
 
       if (activeCloudTripId && user && updatedSettlement) {
         void syncCloudExpenseSave(
@@ -853,6 +1156,7 @@ export default function App() {
           updatedSettlement,
           false,
         ).catch((err) => console.error('Failed to sync settlement proof:', err));
+        syncMetadataForCloud(nextTrip);
       }
       setSettlementModalTarget(null);
       return;
@@ -879,10 +1183,29 @@ export default function App() {
       photoDataUrl: payload.photoDataUrl,
       authorUid: user?.uid,
     };
-    setTrip((prev) => ({
-      ...prev,
-      expenses: [newSettlement, ...prev.expenses],
-    }));
+
+    const { entry, activityLog } = buildActivityAppend(trip, {
+      kind: 'settlement-recorded',
+      summary: `${target.fromName} settled ${formatMinorUnits(
+        target.amountMinor,
+        trip.currency,
+      )} to ${target.toName}`,
+      detail: payload.method,
+      undoPayload: {
+        kind: 'remove-added-expense',
+        expenseId: newSettlement.id,
+      },
+    });
+
+    const nextTrip: TripState = {
+      ...trip,
+      expenses: [newSettlement, ...trip.expenses],
+      activityLog,
+    };
+
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    showUndoToast(entry);
+
     if (activeCloudTripId && user) {
       void syncCloudExpenseSave(
         activeCloudTripId,
@@ -890,6 +1213,7 @@ export default function App() {
         newSettlement,
         true,
       ).catch((err) => console.error('Failed to sync settlement creation:', err));
+      syncMetadataForCloud(nextTrip);
     }
     setSettlementModalTarget(null);
   };
@@ -1022,10 +1346,22 @@ export default function App() {
         voterIds: [],
       })),
     };
-    setTripAndSyncMeta((prev) => ({
-      ...prev,
-      polls: [newPoll, ...(prev.polls ?? [])],
-    }));
+    setTripAndSyncMeta((prev) => {
+      const creatorName = input.createdById
+        ? prev.friends.find((f) => f.id === input.createdById)?.name
+        : undefined;
+      const { activityLog } = buildActivityAppend(prev, {
+        kind: 'poll-created',
+        actorFriendIdOverride: input.createdById,
+        actorNameOverride: creatorName,
+        summary: `Created poll "${newPoll.question}"`,
+      });
+      return {
+        ...prev,
+        polls: [newPoll, ...(prev.polls ?? [])],
+        activityLog,
+      };
+    });
   };
 
   const handleTogglePollVote = (
@@ -1033,12 +1369,27 @@ export default function App() {
     optionId: string,
     voterId: string,
   ) => {
-    setTripAndSyncMeta((prev) => ({
-      ...prev,
-      polls: (prev.polls ?? []).map((poll) =>
-        poll.id === pollId ? togglePollVote(poll, optionId, voterId) : poll,
-      ),
-    }));
+    setTripAndSyncMeta((prev) => {
+      const targetPoll = (prev.polls ?? []).find((p) => p.id === pollId);
+      const targetOption = targetPoll?.options.find((o) => o.id === optionId);
+      const voterName = prev.friends.find((f) => f.id === voterId)?.name;
+      const { activityLog } = buildActivityAppend(prev, {
+        kind: 'poll-voted',
+        actorFriendIdOverride: voterId,
+        actorNameOverride: voterName,
+        summary: targetPoll
+          ? `Voted on "${targetPoll.question}"`
+          : 'Updated poll vote',
+        detail: targetOption?.label,
+      });
+      return {
+        ...prev,
+        polls: (prev.polls ?? []).map((poll) =>
+          poll.id === pollId ? togglePollVote(poll, optionId, voterId) : poll,
+        ),
+        activityLog,
+      };
+    });
   };
 
   const handleAddPollOption = (
@@ -1067,12 +1418,22 @@ export default function App() {
   };
 
   const handleTogglePollClosed = (pollId: string) => {
-    setTripAndSyncMeta((prev) => ({
-      ...prev,
-      polls: (prev.polls ?? []).map((poll) =>
-        poll.id === pollId ? { ...poll, closed: !poll.closed } : poll,
-      ),
-    }));
+    setTripAndSyncMeta((prev) => {
+      const targetPoll = (prev.polls ?? []).find((p) => p.id === pollId);
+      const { activityLog } = buildActivityAppend(prev, {
+        kind: 'poll-closed',
+        summary: targetPoll
+          ? `${targetPoll.closed ? 'Reopened' : 'Closed'} poll "${targetPoll.question}"`
+          : 'Updated poll status',
+      });
+      return {
+        ...prev,
+        polls: (prev.polls ?? []).map((poll) =>
+          poll.id === pollId ? { ...poll, closed: !poll.closed } : poll,
+        ),
+        activityLog,
+      };
+    });
   };
 
   const handleDeletePoll = (pollId: string) => {
@@ -1082,36 +1443,193 @@ export default function App() {
     }));
   };
 
+  const buildTripSnapshotPayload = (prev: TripState): TripUndoPayload => ({
+    kind: 'restore-trip-snapshot',
+    previousMeta: {
+      tripName: prev.tripName,
+      currency: prev.currency,
+      startDate: prev.startDate,
+      endDate: prev.endDate,
+      budgetLimitMinor: prev.budgetLimitMinor,
+    },
+  });
+
   const handleUpdateTripName = (tripName: string) => {
-    setTripAndSyncMeta((prev) => ({ ...prev, tripName }));
+    const { entry, activityLog } = buildActivityAppend(trip, {
+      kind: 'trip-updated',
+      summary: `Renamed trip to "${tripName}"`,
+      undoPayload: buildTripSnapshotPayload(trip),
+    });
+    const nextTrip: TripState = { ...trip, tripName, activityLog };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    showUndoToast(entry);
+    syncMetadataForCloud(nextTrip);
   };
 
   const handleUpdateTripDates = (startDate: string, endDate: string) => {
     if (!isValidTripDate(startDate) || !isValidTripDate(endDate) || endDate < startDate) {
       return;
     }
-    setTripAndSyncMeta((prev) => ({
-      ...prev,
+    const { entry, activityLog } = buildActivityAppend(trip, {
+      kind: 'trip-updated',
+      summary: `Updated trip dates (${startDate} – ${endDate})`,
+      undoPayload: buildTripSnapshotPayload(trip),
+    });
+    const nextTrip: TripState = {
+      ...trip,
       startDate,
       endDate,
       expenses: syncRecurringExpenses(
-        prev.expenses,
-        prev.recurringExpenses ?? [],
+        trip.expenses,
+        trip.recurringExpenses ?? [],
         startDate,
         endDate,
       ),
-    }));
+      activityLog,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    showUndoToast(entry);
+    syncMetadataForCloud(nextTrip);
   };
 
   const handleUpdateBudgetLimit = (limitMinor?: number) => {
-    setTripAndSyncMeta((prev) => ({
-      ...prev,
-      budgetLimitMinor: sanitizeBudgetLimitMinor(limitMinor),
-    }));
+    const sanitized = sanitizeBudgetLimitMinor(limitMinor);
+    const { entry, activityLog } = buildActivityAppend(trip, {
+      kind: 'trip-updated',
+      summary: sanitized
+        ? `Set budget target to ${formatMinorUnits(sanitized, trip.currency)}`
+        : 'Cleared trip budget target',
+      undoPayload: buildTripSnapshotPayload(trip),
+    });
+    const nextTrip: TripState = {
+      ...trip,
+      budgetLimitMinor: sanitized,
+      activityLog,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    showUndoToast(entry);
+    syncMetadataForCloud(nextTrip);
   };
 
   const handleChangeCurrency = (currency: CurrencyCode) => {
-    setTripAndSyncMeta((prev) => ({ ...prev, currency }));
+    const { entry, activityLog } = buildActivityAppend(trip, {
+      kind: 'trip-updated',
+      summary: `Changed trip currency to ${currency}`,
+      undoPayload: buildTripSnapshotPayload(trip),
+    });
+    const nextTrip: TripState = {
+      ...trip,
+      currency,
+      activityLog,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    showUndoToast(entry);
+    syncMetadataForCloud(nextTrip);
+  };
+
+  const handleUndoActivity = (activityId: string) => {
+    const entry = (trip.activityLog ?? []).find((item) => item.id === activityId);
+    if (!entry || !entry.undoPayload || entry.undoneAt) return;
+
+    const payload = entry.undoPayload;
+    const nextActivityLog = markActivityUndone(trip.activityLog, activityId);
+
+    if (payload.kind === 'restore-deleted-expense') {
+      const restoredExpense: Expense = {
+        ...payload.expense,
+        authorUid:
+          activeCloudTripId && user ? user.uid : payload.expense.authorUid,
+      };
+      const alreadyExists = trip.expenses.some((e) => e.id === restoredExpense.id);
+      const nextTrip: TripState = {
+        ...trip,
+        expenses: alreadyExists
+          ? trip.expenses
+          : [restoredExpense, ...trip.expenses],
+        activityLog: nextActivityLog,
+      };
+      setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+      if (activeCloudTripId && user) {
+        if (!alreadyExists) {
+          void syncCloudExpenseSave(
+            activeCloudTripId,
+            user.uid,
+            restoredExpense,
+            true,
+          ).catch((err) => console.error('Failed to undo deleted expense:', err));
+        }
+        syncMetadataForCloud(nextTrip);
+      }
+    } else if (payload.kind === 'revert-edited-expense') {
+      const currentMatch = trip.expenses.find(
+        (e) => e.id === payload.currentExpenseId,
+      );
+      const revertedExpense: Expense = {
+        ...payload.previousExpense,
+        authorUid:
+          currentMatch?.authorUid ??
+          payload.previousExpense.authorUid ??
+          user?.uid,
+        comments: payload.previousExpense.comments ?? currentMatch?.comments,
+      };
+      const nextTrip: TripState = {
+        ...trip,
+        expenses: currentMatch
+          ? trip.expenses.map((e) =>
+              e.id === revertedExpense.id ? revertedExpense : e,
+            )
+          : [revertedExpense, ...trip.expenses],
+        activityLog: nextActivityLog,
+      };
+      setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+      if (activeCloudTripId && user) {
+        void syncCloudExpenseSave(
+          activeCloudTripId,
+          user.uid,
+          revertedExpense,
+          !currentMatch,
+        ).catch((err) => console.error('Failed to undo expense edit:', err));
+        syncMetadataForCloud(nextTrip);
+      }
+    } else if (payload.kind === 'remove-added-expense') {
+      const nextTrip: TripState = {
+        ...trip,
+        expenses: trip.expenses.filter((e) => e.id !== payload.expenseId),
+        activityLog: nextActivityLog,
+      };
+      setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+      if (activeCloudTripId) {
+        void syncCloudExpenseDelete(activeCloudTripId, payload.expenseId).catch(
+          (err) => console.error('Failed to undo added expense:', err),
+        );
+        syncMetadataForCloud(nextTrip);
+      }
+    } else if (payload.kind === 'restore-trip-snapshot') {
+      const prevMeta = payload.previousMeta;
+      const nextStart = prevMeta.startDate ?? tripDates.startDate;
+      const nextEnd = prevMeta.endDate ?? tripDates.endDate;
+      const nextTrip: TripState = {
+        ...trip,
+        tripName: prevMeta.tripName,
+        currency: prevMeta.currency,
+        startDate: prevMeta.startDate,
+        endDate: prevMeta.endDate,
+        budgetLimitMinor: prevMeta.budgetLimitMinor,
+        expenses: syncRecurringExpenses(
+          trip.expenses,
+          trip.recurringExpenses ?? [],
+          nextStart,
+          nextEnd,
+        ),
+        activityLog: nextActivityLog,
+      };
+      setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+      syncMetadataForCloud(nextTrip);
+    }
+
+    if (lastUndoableEntry?.id === activityId) {
+      dismissUndoToast();
+    }
   };
 
   const clearActiveModals = () => {
@@ -1263,6 +1781,10 @@ export default function App() {
           endDate={tripDates.endDate}
           budgetLimitMinor={trip.budgetLimitMinor}
           friendCount={trip.friends.length}
+          friends={trip.friends}
+          myFriendId={myFriendId}
+          currentUserUid={user?.uid}
+          memberProfiles={trip.memberProfiles}
           receiptCount={tripReceiptCount}
           totalSpendMinor={totalSpendMinor}
           spendingTrend={spendingTrend}
@@ -1273,6 +1795,7 @@ export default function App() {
             activeTripEntry.syncMode === 'cloud' && Boolean(activeTripEntry.cloudTripId)
           }
           isSignedIn={Boolean(user)}
+          onClaimFriend={handleClaimFriend}
           onSwitchTrip={handleSwitchTrip}
           onOpenTripManager={() => setTripManagerOpen(true)}
           onOpenCloudSync={() => setCloudSyncOpen(true)}
@@ -1359,6 +1882,27 @@ export default function App() {
                 {(trip.polls?.length ?? 0) > 0 ? ` (${trip.polls?.length})` : ''}
               </span>
             </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'activity'}
+              data-testid="view-tab-activity"
+              onClick={() => setActiveView('activity')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:px-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeView === 'activity'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <History className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span className="tabular-nums">
+                Activity
+                {(trip.activityLog?.length ?? 0) > 0
+                  ? ` (${trip.activityLog?.length})`
+                  : ''}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -1395,6 +1939,7 @@ export default function App() {
             <TripPollsPanel
               polls={trip.polls ?? []}
               friends={trip.friends}
+              myFriendId={myFriendId}
               onCreatePoll={handleCreatePoll}
               onToggleVote={handleTogglePollVote}
               onAddOption={handleAddPollOption}
@@ -1403,12 +1948,22 @@ export default function App() {
               onDeletePoll={handleDeletePoll}
             />
           </div>
+        ) : activeView === 'activity' ? (
+          <div className="mt-5">
+            <ActivityFeedPanel
+              entries={trip.activityLog ?? []}
+              myFriendId={myFriendId}
+              myUid={user?.uid}
+              onUndo={handleUndoActivity}
+            />
+          </div>
         ) : (
           <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
             <div className="lg:col-span-7">
               <ReceiptsSection
                 expenses={trip.expenses}
                 friends={trip.friends}
+                myFriendId={myFriendId}
                 currency={trip.currency}
                 tripStartDate={tripDates.startDate}
                 tripEndDate={tripDates.endDate}
@@ -1439,7 +1994,11 @@ export default function App() {
                 balances={balances}
                 currency={trip.currency}
                 selectedFriendId={effectiveSelectedFriendId}
+                myFriendId={myFriendId}
+                currentUserUid={user?.uid}
+                memberProfiles={trip.memberProfiles}
                 onSelectFriend={setSelectedFriendId}
+                onClaimFriend={handleClaimFriend}
                 onAddFriend={handleAddFriend}
                 onRemoveFriend={handleRemoveFriend}
               />
@@ -1447,6 +2006,7 @@ export default function App() {
               <TravelerSpotlightPanel
                 summary={travelerSummary}
                 selectedFriendId={effectiveSelectedFriendId}
+                myFriendId={myFriendId}
                 onSelectFriend={setSelectedFriendId}
                 currency={trip.currency}
               />
@@ -1462,6 +2022,14 @@ export default function App() {
                 onToggleRecurring={handleToggleRecurring}
                 onDeleteRecurring={handleDeleteRecurring}
                 onRestoreSkipped={handleRestoreSkippedRecurring}
+              />
+
+              <RecentActivityPreview
+                entries={trip.activityLog ?? []}
+                myFriendId={myFriendId}
+                myUid={user?.uid}
+                onUndo={handleUndoActivity}
+                onViewAll={() => setActiveView('activity')}
               />
             </div>
           </div>
@@ -1487,6 +2055,8 @@ export default function App() {
         activeEntry={activeTripEntry}
         cloudTrips={cloudTrips}
         pendingInviteRaw={pendingInviteRaw}
+        myFriendId={myFriendId}
+        onClaimFriend={handleClaimFriend}
         onClose={() => setCloudSyncOpen(false)}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
@@ -1506,6 +2076,7 @@ export default function App() {
         tripStartDate={tripDates.startDate}
         tripEndDate={tripDates.endDate}
         friends={trip.friends}
+        myFriendId={myFriendId}
         currency={trip.currency}
         availableTags={availableTags}
         autoStartCamera={autoStartCamera}
@@ -1540,6 +2111,12 @@ export default function App() {
         transfers={transfers}
         categoryBreakdown={categoryBreakdown}
         onClose={() => setPdfModalOpen(false)}
+      />
+
+      <UndoToast
+        entry={lastUndoableEntry}
+        onUndo={handleUndoActivity}
+        onDismiss={dismissUndoToast}
       />
     </div>
   );

@@ -109,6 +109,8 @@ function buildTripMetaDocFields(trip: TripState) {
     checklist: (normalized.checklist ?? []).slice(0, BLUEPRINT_LIMITS.checklistMax),
     milestones: (normalized.milestones ?? []).slice(0, BLUEPRINT_LIMITS.milestonesMax),
     polls: (normalized.polls ?? []).slice(0, BLUEPRINT_LIMITS.pollsMax),
+    memberProfiles: normalized.memberProfiles ?? {},
+    activityLog: (normalized.activityLog ?? []).slice(0, BLUEPRINT_LIMITS.activityLogMax),
   });
 }
 
@@ -359,6 +361,11 @@ export function subscribeToUserCloudTrips(
           checklist: Array.isArray(data.checklist) ? data.checklist : [],
           milestones: Array.isArray(data.milestones) ? data.milestones : [],
           polls: Array.isArray(data.polls) ? data.polls : [],
+          memberProfiles:
+            data.memberProfiles && typeof data.memberProfiles === 'object'
+              ? (data.memberProfiles as Record<string, string>)
+              : {},
+          activityLog: Array.isArray(data.activityLog) ? data.activityLog : [],
           memoryPhotos: [],
         });
 
@@ -529,6 +536,8 @@ export async function syncCloudTripMetadata(
       checklist: meta.checklist ?? [],
       milestones: meta.milestones ?? [],
       polls: meta.polls ?? [],
+      memberProfiles: meta.memberProfiles ?? {},
+      activityLog: meta.activityLog ?? [],
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

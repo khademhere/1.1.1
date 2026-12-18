@@ -6,6 +6,7 @@ import type { TravelerSpendSummary } from '../utils/travelerStats';
 interface TravelerSpotlightPanelProps {
   summary: TravelerSpendSummary;
   selectedFriendId: string;
+  myFriendId?: string | null;
   onSelectFriend: (friendId: string) => void;
   currency: CurrencyCode;
 }
@@ -20,6 +21,7 @@ const CATEGORY_BAR_COLOR: Record<string, string> = {
 export function TravelerSpotlightPanel({
   summary,
   selectedFriendId,
+  myFriendId,
   onSelectFriend,
   currency,
 }: TravelerSpotlightPanelProps) {
@@ -91,6 +93,7 @@ export function TravelerSpotlightPanel({
                 }`}
               >
                 {profile.name}
+                {profile.friendId === myFriendId ? ' (You)' : ''}
               </button>
             );
           })}
@@ -154,7 +157,8 @@ export function TravelerSpotlightPanel({
       <div className="p-5 space-y-3">
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-slate-800">
-            {activeProfile.name}’s Category Breakdown
+            {activeProfile.name}
+            {activeProfile.friendId === myFriendId ? ' (You)' : ''}’s Category Breakdown
           </span>
           <span className={`font-mono font-semibold tabular-nums ${netTone}`}>
             {netLabel}: {formatSignedMinorUnits(activeProfile.netMinor, currency)}

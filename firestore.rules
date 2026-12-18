@@ -85,6 +85,8 @@ service cloud.firestore {
           'checklist',
           'milestones',
           'polls',
+          'memberProfiles',
+          'activityLog',
           'createdAt',
           'updatedAt'
         ])
@@ -110,6 +112,8 @@ service cloud.firestore {
         && (!('checklist' in data) || (data.checklist is list && data.checklist.size() <= 120))
         && (!('milestones' in data) || (data.milestones is list && data.milestones.size() <= 100))
         && (!('polls' in data) || (data.polls is list && data.polls.size() <= 40))
+        && (!('memberProfiles' in data) || (data.memberProfiles is map && data.memberProfiles.size() <= 25))
+        && (!('activityLog' in data) || (data.activityLog is list && data.activityLog.size() <= 40))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -285,6 +289,8 @@ service cloud.firestore {
             'checklist',
             'milestones',
             'polls',
+            'memberProfiles',
+            'activityLog',
             'updatedAt'
           ])
         ) ||

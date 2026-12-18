@@ -9,6 +9,7 @@ import { sanitizeBudgetLimitMinor } from './budget';
 import { CURRENCIES } from './currency';
 import { normalizeMemoryPhotos } from './memoryPhotos';
 import { normalizePolls } from './polls';
+import { normalizeActivityLog, normalizeMemberProfiles } from './activityLog';
 import {
   addDaysIso,
   deriveDefaultTripDates,
@@ -107,6 +108,8 @@ export function normalizeTripState(
   const memoryPhotos = normalizeMemoryPhotos(rawTrip.memoryPhotos);
   const validFriendIds = new Set(safeFriends.map((f) => f.id));
   const polls = normalizePolls(rawTrip.polls, validFriendIds);
+  const memberProfiles = normalizeMemberProfiles(rawTrip.memberProfiles, safeFriends);
+  const activityLog = normalizeActivityLog(rawTrip.activityLog);
   const budgetLimitMinor = sanitizeBudgetLimitMinor(rawTrip.budgetLimitMinor);
 
   return {
@@ -122,6 +125,8 @@ export function normalizeTripState(
     milestones,
     memoryPhotos,
     polls,
+    memberProfiles,
+    activityLog,
     expenses: syncRecurringExpenses(expenses, recurringExpenses, startDate, endDate),
   };
 }

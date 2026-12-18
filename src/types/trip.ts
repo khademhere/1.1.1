@@ -150,6 +150,48 @@ export interface TripPoll {
   options: PollOption[];
 }
 
+export type TripActivityKind =
+  | 'expense-added'
+  | 'expense-edited'
+  | 'expense-deleted'
+  | 'settlement-recorded'
+  | 'settlement-deleted'
+  | 'poll-created'
+  | 'poll-voted'
+  | 'poll-closed'
+  | 'traveler-added'
+  | 'traveler-claimed'
+  | 'trip-updated';
+
+export type TripUndoPayload =
+  | { kind: 'restore-deleted-expense'; expense: Expense }
+  | {
+      kind: 'revert-edited-expense';
+      previousExpense: Expense;
+      currentExpenseId: string;
+    }
+  | { kind: 'remove-added-expense'; expenseId: string }
+  | {
+      kind: 'restore-trip-snapshot';
+      previousMeta: Pick<
+        TripState,
+        'tripName' | 'currency' | 'startDate' | 'endDate' | 'budgetLimitMinor'
+      >;
+    };
+
+export interface TripActivityEntry {
+  id: string;
+  kind: TripActivityKind;
+  actorUid?: string;
+  actorFriendId?: string;
+  actorName: string;
+  summary: string;
+  detail?: string;
+  createdAt: string; // ISO timestamp
+  undoPayload?: TripUndoPayload;
+  undoneAt?: string;
+}
+
 export interface TripState {
   tripName: string;
   currency: CurrencyCode;
@@ -163,6 +205,8 @@ export interface TripState {
   milestones?: TripMilestone[];
   memoryPhotos?: TripMemoryPhoto[];
   polls?: TripPoll[];
+  memberProfiles?: Record<string, string>; // Firebase UID -> claimed Friend ID
+  activityLog?: TripActivityEntry[]; // Bounded recent collaborative activity & undo history
 }
 
 export interface PersonBalance {

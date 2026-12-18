@@ -117,6 +117,14 @@
           "type": "array",
           "description": "Group trip polls (bounded to 40)."
         },
+        "memberProfiles": {
+          "type": "object",
+          "description": "Map of Firebase UIDs to claimed traveler IDs in the trip."
+        },
+        "activityLog": {
+          "type": "array",
+          "description": "Recent collaborative activity and reversible change log (bounded to 40)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

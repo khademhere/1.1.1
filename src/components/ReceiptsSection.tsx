@@ -52,6 +52,7 @@ import { ReceiptCommentsThread } from './ReceiptCommentsThread';
 interface ReceiptsSectionProps {
   expenses: Expense[];
   friends: Friend[];
+  myFriendId?: string | null;
   currency: CurrencyCode;
   tripStartDate: string;
   tripEndDate: string;
@@ -78,6 +79,7 @@ const CATEGORY_ICON_MAP: Record<ExpenseCategory, typeof BedDouble> = {
 export function ReceiptsSection({
   expenses,
   friends,
+  myFriendId,
   currency,
   tripStartDate,
   tripEndDate,
@@ -590,7 +592,10 @@ export function ReceiptsSection({
                             </>
                           )}
                           <span aria-hidden="true">·</span>
-                          <span>Paid by {payerName}</span>
+                          <span>
+                            Paid by {payerName}
+                            {exp.paidById === myFriendId ? ' (You)' : ''}
+                          </span>
                           <span aria-hidden="true">·</span>
                           <span>{formatParticipantSummary(exp)}</span>
                           {exp.originalCurrency &&
@@ -914,6 +919,7 @@ export function ReceiptsSection({
                     <ReceiptCommentsThread
                       expense={exp}
                       friends={friends}
+                      myFriendId={myFriendId}
                       onAddComment={onAddComment}
                       onDeleteComment={onDeleteComment}
                       onClose={() => toggleCommentThread(exp.id)}
@@ -964,7 +970,9 @@ export function ReceiptsSection({
 
                     <div className="min-w-0">
                       <p className="truncate font-medium text-slate-800">
-                        {payer} paid {recipient}
+                        {payer}
+                        {s.paidById === myFriendId ? ' (You)' : ''} paid {recipient}
+                        {s.participantIds[0] === myFriendId ? ' (You)' : ''}
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
                         <span>Settled</span>
