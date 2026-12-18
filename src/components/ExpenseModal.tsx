@@ -27,6 +27,13 @@ import {
 } from '../utils/exchangeRate';
 import { computeItemizedSplit } from '../utils/itemizedSplit';
 import {
+  computePercentageShares,
+  computeWeightedShares,
+  distributeEvenPercentages,
+  parseSplitPercentage,
+  parseSplitWeight,
+} from '../utils/weightedSplit';
+import {
   formatExtractedAmountInput,
   type ScannedReceiptData,
 } from '../utils/receiptScan';
@@ -108,6 +115,8 @@ export function ExpenseModal({
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [splitMode, setSplitMode] = useState<SplitMode>('equal');
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
+  const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
+  const [percentageInputs, setPercentageInputs] = useState<Record<string, string>>({});
   const [lineItemDrafts, setLineItemDrafts] = useState<DraftLineItem[]>([]);
   const [taxInput, setTaxInput] = useState('');
   const [tipInput, setTipInput] = useState('');
@@ -171,6 +180,9 @@ export function ExpenseModal({
       );
 
       const initialCustom: Record<string, string> = {};
+      const initialWeights: Record<string, string> = {};
+      const initialPercentages: Record<string, string> = {};
+      const fallbackEvenPct = distributeEvenPercentages(source.participantIds);
       for (const f of friends) {
         const val = source.customSharesMinor?.[f.id];
         initialCustom[f.id] =
@@ -179,8 +191,14 @@ export function ExpenseModal({
             : baseCurrencyConfig.decimals === 0
               ? '0'
               : '0.00';
+        const w = source.splitWeights?.[f.id];
+        initialWeights[f.id] = w !== undefined ? String(w) : '1';
+        const pct = source.splitPercentages?.[f.id] ?? fallbackEvenPct[f.id];
+        initialPercentages[f.id] = pct !== undefined ? String(pct) : '0';
       }
       setCustomInputs(initialCustom);
+      setWeightInputs(initialWeights);
+      setPercentageInputs(initialPercentages);
 
       if (editingExpense?.lineItems && editingExpense.lineItems.length > 0) {
         setLineItemDrafts(
@@ -234,10 +252,17 @@ export function ExpenseModal({
       setParticipantIds(friends.map((f) => f.id));
       setSplitMode('equal');
       const blankCustom: Record<string, string> = {};
+      const blankWeights: Record<string, string> = {};
+      const blankPercentages: Record<string, string> = {};
+      const evenPct = distributeEvenPercentages(friends.map((f) => f.id));
       for (const f of friends) {
         blankCustom[f.id] = baseCurrencyConfig.decimals === 0 ? '0' : '0.00';
+        blankWeights[f.id] = '1';
+        blankPercentages[f.id] = String(evenPct[f.id] ?? 0);
       }
       setCustomInputs(blankCustom);
+      setWeightInputs(blankWeights);
+      setPercentageInputs(blankPercentages);
       setLineItemDrafts([
         {
           id: `li-${Date.now().toString(36)}-1`,
@@ -407,6 +432,57 @@ export function ExpenseModal({
     return sum;
   }, [participantIds, customInputs, currency]);
 
+  const parsedWeightsMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const id of participantIds) {
+      const parsed = parseSplitWeight(weightInputs[id] ?? '');
+      if (parsed === null) return null;
+      map[id] = parsed;
+    }
+    return map;
+  }, [participantIds, weightInputs]);
+
+  const weightedPreviewShares = useMemo(() => {
+    if (!parsedTotalMinor || !parsedWeightsMap) return null;
+    return computeWeightedShares(
+      parsedTotalMinor,
+      participantIds,
+      parsedWeightsMap,
+      friends.map((f) => f.id),
+    );
+  }, [parsedTotalMinor, parsedWeightsMap, participantIds, friends]);
+
+  const totalWeightValue = useMemo(() => {
+    if (!parsedWeightsMap) return null;
+    return Object.values(parsedWeightsMap).reduce((acc, v) => acc + v, 0);
+  }, [parsedWeightsMap]);
+
+  const parsedPercentagesMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const id of participantIds) {
+      const parsed = parseSplitPercentage(percentageInputs[id] ?? '');
+      if (parsed === null) return null;
+      map[id] = parsed;
+    }
+    return map;
+  }, [participantIds, percentageInputs]);
+
+  const percentageSum = useMemo(() => {
+    if (!parsedPercentagesMap) return null;
+    const sum = Object.values(parsedPercentagesMap).reduce((acc, v) => acc + v, 0);
+    return Math.round(sum * 100) / 100;
+  }, [parsedPercentagesMap]);
+
+  const percentagePreviewShares = useMemo(() => {
+    if (!parsedTotalMinor || !parsedPercentagesMap) return null;
+    return computePercentageShares(
+      parsedTotalMinor,
+      participantIds,
+      parsedPercentagesMap,
+      friends.map((f) => f.id),
+    );
+  }, [parsedTotalMinor, parsedPercentagesMap, participantIds, friends]);
+
   const recurringPreview = useMemo(() => {
     if (schedule === 'once') return null;
     return previewRecurringSchedule(
@@ -527,6 +603,8 @@ export function ExpenseModal({
 
     let finalParticipantIds = participantIds;
     let customSharesMinor: Record<string, number> | undefined;
+    let splitWeights: Record<string, number> | undefined;
+    let splitPercentages: Record<string, number> | undefined;
     let finalLineItems: ReceiptLineItem[] | undefined;
     let finalTaxMinor: number | undefined;
     let finalTipMinor: number | undefined;
@@ -583,7 +661,43 @@ export function ExpenseModal({
         return;
       }
 
-      if (splitMode === 'custom') {
+      if (splitMode === 'weighted') {
+        if (!parsedWeightsMap) {
+          setError('Enter positive share weights (e.g. 1, 1.5, 2) for all selected participants.');
+          return;
+        }
+        const computed = computeWeightedShares(
+          amountMinor,
+          participantIds,
+          parsedWeightsMap,
+          friends.map((f) => f.id),
+        );
+        if (!computed) {
+          setError('Could not calculate weighted split. Check all weights are greater than 0.');
+          return;
+        }
+        splitWeights = parsedWeightsMap;
+        customSharesMinor = computed;
+      } else if (splitMode === 'percentage') {
+        if (!parsedPercentagesMap || percentageSum === null) {
+          setError('Enter valid percentages (0–100%) for all selected participants.');
+          return;
+        }
+        const computed = computePercentageShares(
+          amountMinor,
+          participantIds,
+          parsedPercentagesMap,
+          friends.map((f) => f.id),
+        );
+        if (!computed) {
+          setError(
+            `Percentages currently total ${percentageSum.toFixed(2)}% and must equal 100%.`,
+          );
+          return;
+        }
+        splitPercentages = parsedPercentagesMap;
+        customSharesMinor = computed;
+      } else if (splitMode === 'custom') {
         customSharesMinor = {};
         let runningSum = 0;
         for (const id of participantIds) {
@@ -622,6 +736,8 @@ export function ExpenseModal({
           participantIds: finalParticipantIds,
           splitMode: splitMode === 'itemized' ? 'equal' : splitMode,
           customSharesMinor,
+          splitWeights,
+          splitPercentages,
           startDate: customStart,
           active: editingRecurring ? editingRecurring.active : true,
           originalCurrency: isForeignCurrency ? receiptCurrency : undefined,
@@ -646,6 +762,8 @@ export function ExpenseModal({
         participantIds: finalParticipantIds,
         splitMode,
         customSharesMinor,
+        splitWeights,
+        splitPercentages,
         lineItems: finalLineItems,
         taxMinor: finalTaxMinor,
         tipMinor: finalTipMinor,
@@ -1158,13 +1276,13 @@ export function ExpenseModal({
                 )}
               </div>
 
-              <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+              <div className="inline-flex flex-wrap rounded-lg bg-slate-100 p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setSplitMode('equal')}
                   aria-pressed={splitMode === 'equal'}
                   data-testid="split-mode-equal"
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
                     splitMode === 'equal'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1174,10 +1292,49 @@ export function ExpenseModal({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setSplitMode('weighted')}
+                  aria-pressed={splitMode === 'weighted'}
+                  data-testid="split-mode-weighted"
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
+                    splitMode === 'weighted'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Weighted
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSplitMode('percentage');
+                    const hasAnyCustom = participantIds.some(
+                      (id) => Number(percentageInputs[id] ?? 0) > 0,
+                    );
+                    if (!hasAnyCustom && participantIds.length > 0) {
+                      const even = distributeEvenPercentages(participantIds);
+                      const next: Record<string, string> = { ...percentageInputs };
+                      for (const id of participantIds) {
+                        next[id] = String(even[id] ?? 0);
+                      }
+                      setPercentageInputs(next);
+                    }
+                  }}
+                  aria-pressed={splitMode === 'percentage'}
+                  data-testid="split-mode-percentage"
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
+                    splitMode === 'percentage'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  % Split
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSplitMode('custom')}
                   aria-pressed={splitMode === 'custom'}
                   data-testid="split-mode-custom"
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
                     splitMode === 'custom'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1191,7 +1348,7 @@ export function ExpenseModal({
                     onClick={() => setSplitMode('itemized')}
                     aria-pressed={splitMode === 'itemized'}
                     data-testid="split-mode-itemized"
-                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
                       splitMode === 'itemized'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -1496,13 +1653,45 @@ export function ExpenseModal({
               </div>
             ) : (
               <>
-                <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 max-h-44 overflow-y-auto pr-1">
+                {splitMode === 'percentage' && participantIds.length > 0 && (
+                  <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-500">
+                      Assign exact percentage shares totaling 100%.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const even = distributeEvenPercentages(participantIds);
+                        const next: Record<string, string> = { ...percentageInputs };
+                        for (const id of participantIds) {
+                          next[id] = String(even[id] ?? 0);
+                        }
+                        setPercentageInputs(next);
+                        if (error) setError(null);
+                      }}
+                      className="font-medium text-blue-700 hover:underline whitespace-nowrap"
+                    >
+                      Distribute evenly
+                    </button>
+                  </div>
+                )}
+
+                <div
+                  className={`mt-2.5 grid gap-2 max-h-56 overflow-y-auto pr-1 ${
+                    splitMode === 'weighted' || splitMode === 'percentage'
+                      ? 'grid-cols-1'
+                      : 'grid-cols-1 sm:grid-cols-2'
+                  }`}
+                >
                   {friends.map((friend) => {
                     const checked = participantIds.includes(friend.id);
+                    const weightedMinor = weightedPreviewShares?.[friend.id];
+                    const pctMinor = percentagePreviewShares?.[friend.id];
+
                     return (
                       <div
                         key={friend.id}
-                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 transition-colors ${
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 transition-colors ${
                           checked
                             ? 'border-blue-200 bg-blue-50/40'
                             : 'border-slate-200 bg-white'
@@ -1520,7 +1709,78 @@ export function ExpenseModal({
                           </span>
                         </label>
 
-                        {splitMode === 'custom' && checked ? (
+                        {splitMode === 'weighted' && checked ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="hidden sm:flex items-center gap-1">
+                              {['1', '1.5', '2', '3'].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => {
+                                    setWeightInputs((prev) => ({
+                                      ...prev,
+                                      [friend.id]: preset,
+                                    }));
+                                    if (error) setError(null);
+                                  }}
+                                  className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium transition-colors ${
+                                    weightInputs[friend.id] === preset
+                                      ? 'border-blue-600 bg-blue-700 text-white'
+                                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {preset}x
+                                </button>
+                              ))}
+                            </div>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              data-testid={`weight-input-${friend.id}`}
+                              aria-label={`Share weight for ${friend.name}`}
+                              value={weightInputs[friend.id] ?? '1'}
+                              onChange={(e) => {
+                                setWeightInputs((prev) => ({
+                                  ...prev,
+                                  [friend.id]: e.target.value,
+                                }));
+                                if (error) setError(null);
+                              }}
+                              className="w-14 rounded border border-slate-300 bg-white px-2 py-0.5 text-right font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                            />
+                            <span className="w-16 text-right font-mono text-xs text-slate-600 tabular-nums">
+                              {weightedMinor !== undefined
+                                ? formatMinorUnits(weightedMinor, currency)
+                                : '—'}
+                            </span>
+                          </div>
+                        ) : splitMode === 'percentage' && checked ? (
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                data-testid={`percentage-input-${friend.id}`}
+                                aria-label={`Percentage share for ${friend.name}`}
+                                value={percentageInputs[friend.id] ?? '0'}
+                                onChange={(e) => {
+                                  setPercentageInputs((prev) => ({
+                                    ...prev,
+                                    [friend.id]: e.target.value,
+                                  }));
+                                  if (error) setError(null);
+                                }}
+                                className="w-16 rounded border border-slate-300 bg-white px-2 py-0.5 text-right font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                              />
+                              <span className="text-xs font-mono text-slate-500">%</span>
+                            </div>
+                            <span className="w-16 text-right font-mono text-xs text-slate-600 tabular-nums">
+                              {pctMinor !== undefined
+                                ? formatMinorUnits(pctMinor, currency)
+                                : '—'}
+                            </span>
+                          </div>
+                        ) : splitMode === 'custom' && checked ? (
                           <input
                             type="text"
                             inputMode="decimal"
@@ -1546,6 +1806,49 @@ export function ExpenseModal({
                     );
                   })}
                 </div>
+
+                {splitMode === 'weighted' && totalWeightValue !== null && (
+                  <p
+                    data-testid="weighted-total-preview"
+                    className="mt-2 text-xs text-slate-600 tabular-nums"
+                  >
+                    Total shares:{' '}
+                    <span className="font-mono font-semibold text-slate-900">
+                      {Number(totalWeightValue.toFixed(2))}x
+                    </span>
+                    {parsedTotalMinor !== null && (
+                      <span className="text-slate-500">
+                        {' '}
+                        · Base 1x ≈{' '}
+                        <span className="font-mono">
+                          {formatMinorUnits(
+                            Math.round(parsedTotalMinor / totalWeightValue),
+                            currency,
+                          )}
+                        </span>
+                      </span>
+                    )}
+                  </p>
+                )}
+
+                {splitMode === 'percentage' && percentageSum !== null && (
+                  <p
+                    data-testid="percentage-sum-preview"
+                    className="mt-2 text-xs text-slate-600 tabular-nums"
+                  >
+                    Assigned percentage:{' '}
+                    <span
+                      className={`font-mono font-semibold ${
+                        Math.abs(percentageSum - 100) <= 0.05
+                          ? 'text-emerald-700'
+                          : 'text-amber-700'
+                      }`}
+                    >
+                      {percentageSum.toFixed(2)}%
+                    </span>{' '}
+                    of 100.00%
+                  </p>
+                )}
 
                 {splitMode === 'custom' && parsedTotalMinor !== null && customSumMinor !== null && (
                   <p className="mt-2 text-xs text-slate-600 tabular-nums">

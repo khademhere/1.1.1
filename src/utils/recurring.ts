@@ -229,6 +229,10 @@ export function syncRecurringExpenses(
         customSharesMinor: rule.customSharesMinor
           ? { ...rule.customSharesMinor }
           : undefined,
+        splitWeights: rule.splitWeights ? { ...rule.splitWeights } : undefined,
+        splitPercentages: rule.splitPercentages
+          ? { ...rule.splitPercentages }
+          : undefined,
         date,
         originalCurrency: rule.originalCurrency,
         originalAmountMinor: rule.originalAmountMinor,

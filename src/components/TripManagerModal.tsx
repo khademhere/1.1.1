@@ -353,6 +353,9 @@ export function TripManagerModal({
                           <span className="font-mono font-medium text-slate-700">
                             {formatMinorUnits(totalSpend, entry.trip.currency)}
                           </span>
+                          {entry.syncMode === 'cloud' && (
+                            <span className="font-medium text-blue-700"> · Cloud Synced</span>
+                          )}
                         </p>
                       </div>
 

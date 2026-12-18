@@ -1,0 +1,394 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private authenticated user profile for Wayfare Split cloud sync.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional profile avatar URL.",
+          "maxLength": 500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": ["uid", "displayName", "email", "updatedAt"]
+    },
+    "Trip": {
+      "title": "Cloud Trip",
+      "description": "Shared multi-traveler trip metadata, participants, checklist, milestones, and polls.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the user who synced or created the cloud trip.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "List of authenticated Firebase UIDs with read/write access (bounded to 20)."
+        },
+        "tripName": {
+          "type": "string",
+          "description": "Display name of the trip.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "currency": {
+          "type": "string",
+          "description": "Base trip currency code.",
+          "enum": ["USD", "EUR", "GBP", "JPY", "CAD", "AUD"]
+        },
+        "startDate": {
+          "type": "string",
+          "description": "Inclusive start date YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "description": "Inclusive end date YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "budgetLimitMinor": {
+          "type": "integer",
+          "description": "Optional total spending cap in base currency minor units."
+        },
+        "inviteCode": {
+          "type": "string",
+          "description": "Active shareable trip invite code.",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "lastJoinInviteCode": {
+          "type": "string",
+          "description": "Invite code validated when a member joins via invite link.",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "friends": {
+          "type": "array",
+          "description": "Travelers participating in expense splits (bounded to 25)."
+        },
+        "recurringExpenses": {
+          "type": "array",
+          "description": "Recurring expense rules for the trip (bounded to 30)."
+        },
+        "checklist": {
+          "type": "array",
+          "description": "Collaborative packing and prep checklist items (bounded to 120)."
+        },
+        "milestones": {
+          "type": "array",
+          "description": "Chronological itinerary milestones (bounded to 100)."
+        },
+        "polls": {
+          "type": "array",
+          "description": "Group trip polls (bounded to 40)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "memberUids",
+        "tripName",
+        "currency",
+        "startDate",
+        "endDate",
+        "inviteCode",
+        "friends",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TripExpense": {
+      "title": "Trip Expense",
+      "description": "Individual receipt or settlement payment stored in a trip subcollection.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "description": "Parent cloud trip document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "UID of the trip member who added this expense.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "description": {
+          "type": "string",
+          "description": "Receipt or settlement description.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "amountMinor": {
+          "type": "integer",
+          "description": "Amount in base trip currency minor units."
+        },
+        "category": {
+          "type": "string",
+          "description": "Expense category.",
+          "enum": ["lodging", "meals", "transit", "other"]
+        },
+        "paidById": {
+          "type": "string",
+          "description": "Traveler ID of the payer.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "participantIds": {
+          "type": "array",
+          "description": "List of traveler IDs sharing this expense (bounded to 25)."
+        },
+        "splitMode": {
+          "type": "string",
+          "description": "How the expense is divided among participants.",
+          "enum": ["equal", "custom", "itemized", "weighted", "percentage"]
+        },
+        "date": {
+          "type": "string",
+          "description": "Expense date YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "isSettlement": {
+          "type": "boolean",
+          "description": "Whether this entry records a peer-to-peer settlement transfer."
+        },
+        "customSharesMinor": {
+          "type": "object",
+          "description": "Optional per-traveler minor-unit share map."
+        },
+        "splitWeights": {
+          "type": "object",
+          "description": "Optional per-traveler share weights for weighted splits."
+        },
+        "splitPercentages": {
+          "type": "object",
+          "description": "Optional per-traveler percentages for percentage splits."
+        },
+        "lineItems": {
+          "type": "array",
+          "description": "Optional itemized receipt line items (bounded to 60)."
+        },
+        "taxMinor": {
+          "type": "integer",
+          "description": "Optional receipt tax in receipt minor units."
+        },
+        "tipMinor": {
+          "type": "integer",
+          "description": "Optional receipt tip in receipt minor units."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Optional custom tags (bounded to 12)."
+        },
+        "comments": {
+          "type": "array",
+          "description": "Optional comment entries on the expense (bounded to 50)."
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "description": "Optional compressed data URL for receipt or proof photo.",
+          "maxLength": 350000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "tripId",
+        "authorUid",
+        "description",
+        "amountMinor",
+        "category",
+        "paidById",
+        "participantIds",
+        "splitMode",
+        "date",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TripPhoto": {
+      "title": "Trip Memory Photo",
+      "description": "Compressed memory photo attached to a trip timeline day or milestone.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "description": "Parent cloud trip document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the uploader.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "description": "Trip day YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "milestoneId": {
+          "type": "string",
+          "description": "Optional linked milestone ID.",
+          "maxLength": 64
+        },
+        "caption": {
+          "type": "string",
+          "description": "Photo caption.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "uploadedById": {
+          "type": "string",
+          "description": "Optional traveler ID.",
+          "maxLength": 64
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "description": "Compressed JPEG/WebP/PNG data URL.",
+          "minLength": 16,
+          "maxLength": 350000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["tripId", "uploadedByUid", "date", "caption", "photoDataUrl", "createdAt"]
+    },
+    "TripInvite": {
+      "title": "Trip Invite",
+      "description": "Lookup record keyed by inviteCode allowing invited users to resolve and join a cloud trip.",
+      "type": "object",
+      "properties": {
+        "inviteCode": {
+          "type": "string",
+          "description": "Shareable invite code matching document ID.",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "tripId": {
+          "type": "string",
+          "description": "Target cloud trip ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "UID of the trip owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tripName": {
+          "type": "string",
+          "description": "Display name shown before joining.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this invite code can still be used to join."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["inviteCode", "tripId", "ownerUid", "tripName", "active", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile storing email and display name."
+    },
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Shared cloud trip document accessible strictly to its memberUids."
+    },
+    "/trips/{tripId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/TripExpense" },
+      "description": "Trip receipt and settlement documents scoped to members of the parent trip."
+    },
+    "/trips/{tripId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/TripPhoto" },
+      "description": "Trip timeline memory photos scoped to members of the parent trip."
+    },
+    "/tripInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/TripInvite" },
+      "description": "Exact-code invite lookup documents (no list access) to join a shared trip."
+    }
+  }
+}

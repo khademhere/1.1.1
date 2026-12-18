@@ -1,0 +1,423 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 24 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidCurrency(code) {
+      return code in ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD'];
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['lodging', 'meals', 'transit', 'other'];
+    }
+
+    function isValidSplitMode(mode) {
+      return mode in ['equal', 'custom', 'itemized', 'weighted', 'percentage'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'memberUids',
+          'tripName',
+          'currency',
+          'startDate',
+          'endDate',
+          'inviteCode',
+          'friends',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'memberUids',
+          'tripName',
+          'currency',
+          'startDate',
+          'endDate',
+          'budgetLimitMinor',
+          'inviteCode',
+          'lastJoinInviteCode',
+          'friends',
+          'recurringExpenses',
+          'checklist',
+          'milestones',
+          'polls',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 20
+        && data.memberUids[0] is string
+        && data.tripName is string
+        && data.tripName.size() >= 1
+        && data.tripName.size() <= 80
+        && isValidCurrency(data.currency)
+        && isValidIsoDate(data.startDate)
+        && isValidIsoDate(data.endDate)
+        && isValidInviteCode(data.inviteCode)
+        && (!('lastJoinInviteCode' in data) || isValidInviteCode(data.lastJoinInviteCode))
+        && (!('budgetLimitMinor' in data) || (data.budgetLimitMinor is int && data.budgetLimitMinor > 0 && data.budgetLimitMinor <= 1000000000))
+        && data.friends is list
+        && data.friends.size() >= 1
+        && data.friends.size() <= 25
+        && data.friends[0] is map
+        && (!('recurringExpenses' in data) || (data.recurringExpenses is list && data.recurringExpenses.size() <= 30))
+        && (!('checklist' in data) || (data.checklist is list && data.checklist.size() <= 120))
+        && (!('milestones' in data) || (data.milestones is list && data.milestones.size() <= 100))
+        && (!('polls' in data) || (data.polls is list && data.polls.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTripExpense(data, expectedTripId) {
+      return data.keys().hasAll([
+          'tripId',
+          'authorUid',
+          'description',
+          'amountMinor',
+          'category',
+          'paidById',
+          'participantIds',
+          'splitMode',
+          'date',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'tripId',
+          'authorUid',
+          'description',
+          'amountMinor',
+          'category',
+          'paidById',
+          'participantIds',
+          'splitMode',
+          'customSharesMinor',
+          'splitWeights',
+          'splitPercentages',
+          'lineItems',
+          'taxMinor',
+          'tipMinor',
+          'date',
+          'isSettlement',
+          'originalCurrency',
+          'originalAmountMinor',
+          'exchangeRate',
+          'recurringId',
+          'recurringFrequency',
+          'recurringOccurrence',
+          'recurringTotal',
+          'tags',
+          'comments',
+          'photoDataUrl',
+          'settlementMethod',
+          'settlementReference',
+          'settlementNote',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.tripId)
+        && data.tripId == expectedTripId
+        && isValidId(data.authorUid)
+        && data.description is string
+        && data.description.size() >= 1
+        && data.description.size() <= 120
+        && data.amountMinor is int
+        && data.amountMinor > 0
+        && data.amountMinor <= 1000000000
+        && isValidCategory(data.category)
+        && data.paidById is string && data.paidById.size() >= 1 && data.paidById.size() <= 64
+        && data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 25 && data.participantIds[0] is string
+        && isValidSplitMode(data.splitMode)
+        && isValidIsoDate(data.date)
+        && (!('customSharesMinor' in data) || data.customSharesMinor is map)
+        && (!('splitWeights' in data) || data.splitWeights is map)
+        && (!('splitPercentages' in data) || data.splitPercentages is map)
+        && (!('lineItems' in data) || (data.lineItems is list && data.lineItems.size() <= 60))
+        && (!('taxMinor' in data) || (data.taxMinor is int && data.taxMinor >= 0 && data.taxMinor <= 1000000000))
+        && (!('tipMinor' in data) || (data.tipMinor is int && data.tipMinor >= 0 && data.tipMinor <= 1000000000))
+        && (!('isSettlement' in data) || data.isSettlement is bool)
+        && (!('originalCurrency' in data) || isValidCurrency(data.originalCurrency))
+        && (!('originalAmountMinor' in data) || (data.originalAmountMinor is int && data.originalAmountMinor > 0))
+        && (!('exchangeRate' in data) || (data.exchangeRate is number && data.exchangeRate > 0))
+        && (!('recurringId' in data) || (data.recurringId is string && data.recurringId.size() <= 64))
+        && (!('recurringFrequency' in data) || data.recurringFrequency in ['weekly', 'monthly'])
+        && (!('recurringOccurrence' in data) || (data.recurringOccurrence is int && data.recurringOccurrence >= 1))
+        && (!('recurringTotal' in data) || (data.recurringTotal is int && data.recurringTotal >= 1))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 12 && (data.tags.size() == 0 || data.tags[0] is string)))
+        && (!('comments' in data) || (data.comments is list && data.comments.size() <= 50))
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 350000))
+        && (!('settlementMethod' in data) || (data.settlementMethod is string && data.settlementMethod.size() <= 60))
+        && (!('settlementReference' in data) || (data.settlementReference is string && data.settlementReference.size() <= 80))
+        && (!('settlementNote' in data) || (data.settlementNote is string && data.settlementNote.size() <= 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTripPhoto(data, expectedTripId) {
+      return data.keys().hasAll(['tripId', 'uploadedByUid', 'date', 'caption', 'photoDataUrl', 'createdAt'])
+        && data.keys().hasOnly(['tripId', 'uploadedByUid', 'date', 'milestoneId', 'caption', 'uploadedById', 'photoDataUrl', 'createdAt'])
+        && isValidId(data.tripId)
+        && data.tripId == expectedTripId
+        && isValidId(data.uploadedByUid)
+        && isValidIsoDate(data.date)
+        && (!('milestoneId' in data) || (data.milestoneId is string && data.milestoneId.size() <= 64))
+        && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 160
+        && (!('uploadedById' in data) || (data.uploadedById is string && data.uploadedById.size() <= 64))
+        && data.photoDataUrl is string && data.photoDataUrl.size() >= 16 && data.photoDataUrl.size() <= 350000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTripInvite(data) {
+      return data.keys().hasAll(['inviteCode', 'tripId', 'ownerUid', 'tripName', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['inviteCode', 'tripId', 'ownerUid', 'tripName', 'active', 'createdAt', 'updatedAt'])
+        && isValidInviteCode(data.inviteCode)
+        && isValidId(data.tripId)
+        && isValidId(data.ownerUid)
+        && data.tripName is string && data.tripName.size() >= 1 && data.tripName.size() <= 80
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isTripMember(tripId) {
+      return isVerified()
+        && isValidId(tripId)
+        && exists(/databases/$(database)/documents/trips/$(tripId))
+        && request.auth.uid in get(/databases/$(database)/documents/trips/$(tripId)).data.memberUids;
+    }
+
+    // Users collection: strict owner-only PII isolation
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Trips collection: shared group workspaces
+    match /trips/{tripId} {
+      allow get: if isVerified() && isValidId(tripId) && request.auth.uid in existing().memberUids;
+      allow list: if isVerified() && request.auth.uid in existing().memberUids;
+      allow create: if isVerified()
+        && isValidId(tripId)
+        && isValidTrip(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && request.auth.uid in incoming().memberUids
+        && incoming().memberUids.size() == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified() && isValidId(tripId) && isValidTrip(incoming()) && (
+        // Action 1: Existing trip member updates trip details, checklist, milestones, polls, or friends
+        (
+          request.auth.uid in existing().memberUids
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().memberUids == existing().memberUids
+          && incoming().inviteCode == existing().inviteCode
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'tripName',
+            'currency',
+            'startDate',
+            'endDate',
+            'budgetLimitMinor',
+            'friends',
+            'recurringExpenses',
+            'checklist',
+            'milestones',
+            'polls',
+            'updatedAt'
+          ])
+        ) ||
+        // Action 2: Trip owner rotates the invite code
+        (
+          existing().ownerUid == request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().memberUids == existing().memberUids
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['inviteCode', 'updatedAt'])
+        ) ||
+        // Action 3: Invited user joins the trip using an active /tripInvites/{code} matching existing inviteCode
+        (
+          !(request.auth.uid in existing().memberUids)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().memberUids.size() == existing().memberUids.size() + 1
+          && incoming().memberUids.hasAll(existing().memberUids)
+          && request.auth.uid in incoming().memberUids
+          && 'lastJoinInviteCode' in incoming()
+          && incoming().lastJoinInviteCode == existing().inviteCode
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'lastJoinInviteCode', 'updatedAt'])
+          && exists(/databases/$(database)/documents/tripInvites/$(incoming().lastJoinInviteCode))
+          && get(/databases/$(database)/documents/tripInvites/$(incoming().lastJoinInviteCode)).data.tripId == tripId
+          && get(/databases/$(database)/documents/tripInvites/$(incoming().lastJoinInviteCode)).data.active == true
+        ) ||
+        // Action 4: Non-owner member leaves the trip
+        (
+          request.auth.uid in existing().memberUids
+          && existing().ownerUid != request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && !(request.auth.uid in incoming().memberUids)
+          && incoming().memberUids.size() == existing().memberUids.size() - 1
+          && existing().memberUids.hasAll(incoming().memberUids)
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isVerified() && isValidId(tripId) && existing().ownerUid == request.auth.uid;
+
+      // Trip expenses subcollection
+      match /expenses/{expenseId} {
+        allow get: if isValidId(expenseId) && isTripMember(tripId);
+        allow list: if isTripMember(tripId);
+        allow create: if isValidId(expenseId)
+          && isValidTripExpense(incoming(), tripId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isTripMember(tripId);
+        allow update: if isValidId(expenseId)
+          && isValidTripExpense(incoming(), tripId)
+          && incoming().tripId == existing().tripId
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isTripMember(tripId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'description',
+              'amountMinor',
+              'category',
+              'paidById',
+              'participantIds',
+              'splitMode',
+              'customSharesMinor',
+              'splitWeights',
+              'splitPercentages',
+              'lineItems',
+              'taxMinor',
+              'tipMinor',
+              'date',
+              'originalCurrency',
+              'originalAmountMinor',
+              'exchangeRate',
+              'recurringOccurrence',
+              'recurringTotal',
+              'tags',
+              'comments',
+              'photoDataUrl',
+              'settlementMethod',
+              'settlementReference',
+              'settlementNote',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(expenseId) && isTripMember(tripId);
+      }
+
+      // Trip memory photos subcollection
+      match /photos/{photoId} {
+        allow get: if isValidId(photoId) && isTripMember(tripId);
+        allow list: if isTripMember(tripId);
+        allow create: if isValidId(photoId)
+          && isValidTripPhoto(incoming(), tripId)
+          && incoming().uploadedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && isTripMember(tripId);
+        allow update: if false;
+        allow delete: if isValidId(photoId) && isTripMember(tripId);
+      }
+    }
+
+    // Exact-code trip invite records (list strictly disabled)
+    match /tripInvites/{inviteCode} {
+      allow get: if isVerified() && isValidInviteCode(inviteCode);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidInviteCode(inviteCode)
+        && isValidTripInvite(incoming())
+        && incoming().inviteCode == inviteCode
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/trips/$(incoming().tripId))
+        && get(/databases/$(database)/documents/trips/$(incoming().tripId)).data.ownerUid == request.auth.uid;
+      allow update: if isVerified()
+        && isValidInviteCode(inviteCode)
+        && isValidTripInvite(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().tripId == existing().tripId
+        && incoming().inviteCode == existing().inviteCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']);
+      allow delete: if isVerified()
+        && isValidInviteCode(inviteCode)
+        && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

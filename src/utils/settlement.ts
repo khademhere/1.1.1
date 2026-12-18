@@ -9,6 +9,10 @@ import type {
 } from '../types/trip';
 import { formatMinorUnits } from './currency';
 import { computeItemizedSplit } from './itemizedSplit';
+import {
+  computePercentageShares,
+  computeWeightedShares,
+} from './weightedSplit';
 
 export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   lodging: 'Lodging',
@@ -43,7 +47,10 @@ export function computeExpenseShares(
   }
 
   if (
-    (expense.splitMode === 'custom' || expense.splitMode === 'itemized') &&
+    (expense.splitMode === 'custom' ||
+      expense.splitMode === 'itemized' ||
+      expense.splitMode === 'weighted' ||
+      expense.splitMode === 'percentage') &&
     expense.customSharesMinor
   ) {
     let customSum = 0;
@@ -54,6 +61,30 @@ export function computeExpenseShares(
     }
     if (customSum === expense.amountMinor) {
       return shares;
+    }
+  }
+
+  if (expense.splitMode === 'weighted' && expense.splitWeights) {
+    const weighted = computeWeightedShares(
+      expense.amountMinor,
+      orderedParticipants,
+      expense.splitWeights,
+      friendOrderIds,
+    );
+    if (weighted) {
+      return weighted;
+    }
+  }
+
+  if (expense.splitMode === 'percentage' && expense.splitPercentages) {
+    const pctShares = computePercentageShares(
+      expense.amountMinor,
+      orderedParticipants,
+      expense.splitPercentages,
+      friendOrderIds,
+    );
+    if (pctShares) {
+      return pctShares;
     }
   }
 

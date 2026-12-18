@@ -6,6 +6,8 @@ import { formatMinorUnits, formatSignedMinorUnits } from '../utils/currency';
 interface BalancesPanelProps {
   balances: PersonBalance[];
   currency: CurrencyCode;
+  selectedFriendId?: string;
+  onSelectFriend?: (friendId: string) => void;
   onAddFriend: (name: string) => { ok: boolean; error?: string };
   onRemoveFriend: (friendId: string) => void;
 }
@@ -21,6 +23,8 @@ function getInitials(name: string): string {
 export function BalancesPanel({
   balances,
   currency,
+  selectedFriendId,
+  onSelectFriend,
   onAddFriend,
   onRemoveFriend,
 }: BalancesPanelProps) {
@@ -49,7 +53,7 @@ export function BalancesPanel({
           Per-Person Balances
         </h2>
         <p className="mt-0.5 text-sm text-slate-500">
-          Live net position for each traveler after all shared receipts.
+          Live net position for each traveler — select anyone to inspect their breakdown.
         </p>
       </div>
 
@@ -62,6 +66,7 @@ export function BalancesPanel({
           {balances.map((person) => {
             const isPositive = person.netMinor > 0;
             const isNegative = person.netMinor < 0;
+            const isSelected = selectedFriendId === person.friendId;
             const statusText = isPositive
               ? 'Gets back'
               : isNegative
@@ -82,34 +87,45 @@ export function BalancesPanel({
             return (
               <li
                 key={person.friendId}
-                className="flex items-center justify-between gap-3 px-5 py-3.5"
+                className={`flex items-center justify-between gap-3 px-5 py-3.5 transition-colors ${
+                  isSelected ? 'bg-blue-50/40' : ''
+                }`}
               >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 font-display text-xs font-semibold text-slate-700"
-                    aria-hidden="true"
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onSelectFriend?.(person.friendId)}
+                    aria-pressed={isSelected}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
-                    {getInitials(person.name)}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <p className="truncate font-medium text-slate-900">{person.name}</p>
-                      {canRemove && (
-                        <button
-                          type="button"
-                          onClick={() => onRemoveFriend(person.friendId)}
-                          aria-label={`Remove ${person.name}`}
-                          className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                        >
-                          <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      )}
+                    <div
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border font-display text-xs font-semibold transition-colors ${
+                        isSelected
+                          ? 'border-blue-600 bg-blue-700 text-white'
+                          : 'border-slate-200 bg-slate-100 text-slate-700'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {getInitials(person.name)}
                     </div>
-                    <p className="text-xs text-slate-500 tabular-nums">
-                      Paid {formatMinorUnits(person.paidTripMinor, currency)} · Share{' '}
-                      {formatMinorUnits(person.shareTripMinor, currency)}
-                    </p>
-                  </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-900">{person.name}</p>
+                      <p className="text-xs text-slate-500 tabular-nums">
+                        Paid {formatMinorUnits(person.paidTripMinor, currency)} · Share{' '}
+                        {formatMinorUnits(person.shareTripMinor, currency)}
+                      </p>
+                    </div>
+                  </button>
+                  {canRemove && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveFriend(person.friendId)}
+                      aria-label={`Remove ${person.name}`}
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
 
                 <div className="text-right shrink-0">

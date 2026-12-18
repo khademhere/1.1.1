@@ -1,6 +1,11 @@
 export type ExpenseCategory = 'lodging' | 'meals' | 'transit' | 'other';
 
-export type SplitMode = 'equal' | 'custom' | 'itemized';
+export type SplitMode =
+  | 'equal'
+  | 'custom'
+  | 'itemized'
+  | 'weighted'
+  | 'percentage';
 
 export interface ReceiptLineItem {
   id: string;
@@ -42,6 +47,8 @@ export interface Expense {
   participantIds: string[];
   splitMode: SplitMode;
   customSharesMinor?: Record<string, number>;
+  splitWeights?: Record<string, number>;
+  splitPercentages?: Record<string, number>;
   lineItems?: ReceiptLineItem[];
   taxMinor?: number;
   tipMinor?: number;
@@ -60,6 +67,7 @@ export interface Expense {
   settlementMethod?: string;
   settlementReference?: string;
   settlementNote?: string;
+  authorUid?: string;
 }
 
 export interface RecurringExpense {
@@ -72,6 +80,8 @@ export interface RecurringExpense {
   participantIds: string[];
   splitMode: SplitMode;
   customSharesMinor?: Record<string, number>;
+  splitWeights?: Record<string, number>;
+  splitPercentages?: Record<string, number>;
   startDate?: string; // Optional YYYY-MM-DD override inside trip range
   active: boolean;
   excludedDates?: string[]; // Individual occurrence dates manually removed by user
@@ -115,6 +125,7 @@ export interface TripMemoryPhoto {
   milestoneId?: string;
   caption: string;
   uploadedById?: string;
+  uploadedByUid?: string;
   photoDataUrl: string;
   createdAt: string; // ISO timestamp
 }
@@ -188,10 +199,18 @@ export interface TagSummary {
   count: number;
 }
 
+export type TripSyncMode = 'local' | 'cloud';
+
 export interface TripLibraryEntry {
   id: string;
   updatedAt: string; // ISO timestamp
   trip: TripState;
+  syncMode?: TripSyncMode;
+  cloudTripId?: string;
+  inviteCode?: string;
+  ownerUid?: string;
+  memberUids?: string[];
+  lastSyncedAt?: string;
 }
 
 export interface TripLibraryState {
@@ -199,4 +218,3 @@ export interface TripLibraryState {
   activeTripId: string;
   trips: TripLibraryEntry[];
 }
-

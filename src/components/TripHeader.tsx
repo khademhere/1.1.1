@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   Calendar,
   Check,
+  Cloud,
   Layers,
   Minus,
   Pencil,
@@ -45,8 +46,11 @@ interface TripHeaderProps {
   transferCount: number;
   trips: TripLibraryEntry[];
   activeTripId: string;
+  isCloudSynced: boolean;
+  isSignedIn: boolean;
   onSwitchTrip: (tripId: string) => void;
   onOpenTripManager: () => void;
+  onOpenCloudSync: () => void;
   onUpdateTripName: (name: string) => void;
   onUpdateTripDates: (startDate: string, endDate: string) => void;
   onUpdateBudgetLimit: (limitMinor?: number) => void;
@@ -67,8 +71,11 @@ export function TripHeader({
   transferCount,
   trips,
   activeTripId,
+  isCloudSynced,
+  isSignedIn,
   onSwitchTrip,
   onOpenTripManager,
+  onOpenCloudSync,
   onUpdateTripName,
   onUpdateTripDates,
   onUpdateBudgetLimit,
@@ -321,6 +328,23 @@ export function TripHeader({
             <span className="tabular-nums">
               Trips ({trips.length})
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCloudSync}
+            data-testid="open-cloud-sync"
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              isCloudSynced
+                ? 'border-blue-200 bg-blue-50/70 text-blue-800 hover:bg-blue-100/70'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <Cloud
+              className={`h-3.5 w-3.5 ${isCloudSynced ? 'text-blue-700' : isSignedIn ? 'text-emerald-700' : 'text-blue-700'}`}
+              aria-hidden="true"
+            />
+            <span>{isCloudSynced ? 'Share Link' : 'Cloud Sync'}</span>
           </button>
 
           <div className="flex items-center gap-2">

@@ -40,6 +40,10 @@ import {
   removeTagFromList,
 } from '../utils/tags';
 import { formatItemizedSummary } from '../utils/itemizedSplit';
+import {
+  formatPercentageSummary,
+  formatWeightedSummary,
+} from '../utils/weightedSplit';
 import { buildProofDownloadFilename } from '../utils/settlementProof';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { DailySpendBarChart } from './DailySpendBarChart';
@@ -235,6 +239,16 @@ export function ReceiptsSection({
   const formatPerShareSummary = (exp: Expense): string => {
     if (exp.splitMode === 'itemized') {
       return formatItemizedSummary(exp.lineItems, exp.taxMinor, exp.tipMinor);
+    }
+    if (exp.splitMode === 'weighted') {
+      return formatWeightedSummary(exp.participantIds, exp.splitWeights, friendMap);
+    }
+    if (exp.splitMode === 'percentage') {
+      return formatPercentageSummary(
+        exp.participantIds,
+        exp.splitPercentages,
+        friendMap,
+      );
     }
     if (exp.splitMode === 'custom') {
       return 'Custom split';

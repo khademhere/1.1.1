@@ -162,6 +162,17 @@ export function createInitialLibrary(
                 ? entry.updatedAt
                 : nowIso,
             trip: normalizeTripState(entry.trip, todayStr),
+            syncMode: entry.syncMode === 'cloud' ? 'cloud' : undefined,
+            cloudTripId:
+              typeof entry.cloudTripId === 'string' ? entry.cloudTripId : undefined,
+            inviteCode:
+              typeof entry.inviteCode === 'string' ? entry.inviteCode : undefined,
+            ownerUid: typeof entry.ownerUid === 'string' ? entry.ownerUid : undefined,
+            memberUids: Array.isArray(entry.memberUids)
+              ? entry.memberUids.map(String)
+              : undefined,
+            lastSyncedAt:
+              typeof entry.lastSyncedAt === 'string' ? entry.lastSyncedAt : undefined,
           });
         }
 
