@@ -279,8 +279,11 @@ export function filterTripExpenses(
     friendMap.set(f.id, f.name);
   }
 
-  const normalizedTagFilter = tagFilter ? tagFilter.trim().toLowerCase() : null;
+  const normalizedTagFilter = tagFilter
+    ? tagFilter.trim().replace(/^#+/, '').toLowerCase()
+    : null;
   const query = searchQuery.trim().toLowerCase();
+  const normalizedTagQuery = query.replace(/^#+/, '');
   return tripExpenses.filter((exp) => {
     if (exp.isSettlement) return false;
     if (categoryFilter !== 'all' && exp.category !== categoryFilter) {
@@ -288,7 +291,7 @@ export function filterTripExpenses(
     }
     if (normalizedTagFilter) {
       const hasTag = (exp.tags ?? []).some(
-        (tag) => tag.trim().toLowerCase() === normalizedTagFilter,
+        (tag) => tag.trim().replace(/^#+/, '').toLowerCase() === normalizedTagFilter,
       );
       if (!hasTag) return false;
     }
@@ -299,9 +302,14 @@ export function filterTripExpenses(
     const participantMatch = exp.participantIds.some((id) =>
       (friendMap.get(id) ?? '').toLowerCase().includes(query),
     );
-    const tagMatch = (exp.tags ?? []).some((tag) =>
-      tag.toLowerCase().includes(query),
-    );
+    const tagMatch = (exp.tags ?? []).some((tag) => {
+      const lower = tag.toLowerCase();
+      return (
+        lower.includes(query) ||
+        (normalizedTagQuery.length > 0 &&
+          (lower.includes(normalizedTagQuery) || `#${lower}`.includes(query)))
+      );
+    });
     const commentMatch = (exp.comments ?? []).some(
       (cmt) =>
         cmt.body.toLowerCase().includes(query) ||

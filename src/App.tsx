@@ -67,7 +67,7 @@ import {
   type DailySpendBaseline,
 } from './utils/settlement';
 import { buildSettlementDescription } from './utils/settlementProof';
-import { collectTripTags } from './utils/tags';
+import { collectTripTags, normalizeTagList } from './utils/tags';
 
 const STORAGE_KEY = 'wayfare-split:trip-v1';
 const DAILY_SNAPSHOT_KEY = 'wayfare-split:daily-snapshot-v1';
@@ -344,6 +344,32 @@ export default function App() {
       ...prev,
       expenses: deleteExpenseComment(prev.expenses, expenseId, commentId),
     }));
+  };
+
+  const handleUpdateExpenseTags = (expenseId: string, nextTags: string[]) => {
+    const cleaned = normalizeTagList(nextTags);
+    const normalizedProp = cleaned.length > 0 ? cleaned : undefined;
+    setTrip((prev) => {
+      const target = prev.expenses.find((exp) => exp.id === expenseId);
+      if (target?.recurringId) {
+        const nextRules = (prev.recurringExpenses ?? []).map((r) =>
+          r.id === target.recurringId ? { ...r, tags: normalizedProp } : r,
+        );
+        const start = prev.startDate ?? tripDates.startDate;
+        const end = prev.endDate ?? tripDates.endDate;
+        return {
+          ...prev,
+          recurringExpenses: nextRules,
+          expenses: syncRecurringExpenses(prev.expenses, nextRules, start, end),
+        };
+      }
+      return {
+        ...prev,
+        expenses: prev.expenses.map((exp) =>
+          exp.id === expenseId ? { ...exp, tags: normalizedProp } : exp,
+        ),
+      };
+    });
   };
 
   const handleSaveRecurring = (
@@ -948,6 +974,7 @@ export default function App() {
                 onOpenScanExpense={handleOpenScanExpense}
                 onEditExpense={handleEditExpense}
                 onDeleteExpense={handleDeleteExpense}
+                onUpdateExpenseTags={handleUpdateExpenseTags}
                 onAddComment={handleAddComment}
                 onDeleteComment={handleDeleteComment}
                 onEditSettlementProof={handleEditSettlementProof}

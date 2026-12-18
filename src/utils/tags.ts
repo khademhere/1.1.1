@@ -1,11 +1,11 @@
 import type { Expense, RecurringExpense, TagSummary } from '../types/trip';
 
 export const DEFAULT_TAG_SUGGESTIONS: readonly string[] = [
+  'group-dinner',
+  'ski-pass',
   'Excursions',
   'Dinner Parties',
-  'Nightlife',
   'Museum & Tickets',
-  'Souvenirs',
   'Airport Transfer',
 ];
 
@@ -38,8 +38,42 @@ export function normalizeTagList(tags: readonly string[] | undefined): string[] 
 }
 
 export function parseCommaSeparatedTags(input: string): string[] {
-  if (!input.trim()) return [];
-  return normalizeTagList(input.split(','));
+  const trimmed = input.trim();
+  if (!trimmed) return [];
+
+  // Split by comma first; also split space-separated hashtags like "#group-dinner #ski-pass"
+  const rawParts = trimmed.split(',').flatMap((segment) => {
+    const part = segment.trim();
+    if (!part) return [];
+    const hashCount = (part.match(/#/g) ?? []).length;
+    if (hashCount > 1) {
+      return part.split(/\s+(?=#)/);
+    }
+    return [part];
+  });
+
+  return normalizeTagList(rawParts);
+}
+
+export function addTagToList(
+  existingTags: readonly string[] | undefined,
+  rawInput: string,
+): string[] {
+  const parsed = parseCommaSeparatedTags(rawInput);
+  if (parsed.length === 0) {
+    return normalizeTagList(existingTags);
+  }
+  return normalizeTagList([...(existingTags ?? []), ...parsed]);
+}
+
+export function removeTagFromList(
+  existingTags: readonly string[] | undefined,
+  tagToRemove: string,
+): string[] {
+  const target = normalizeTagName(tagToRemove).toLowerCase();
+  return normalizeTagList(existingTags).filter(
+    (tag) => tag.toLowerCase() !== target,
+  );
 }
 
 export function computeTagBreakdown(expenses: readonly Expense[]): TagSummary[] {

@@ -851,11 +851,11 @@ export function ExpenseModal({
             </div>
           </div>
 
-          {/* Activity / Sub-event Tags */}
+          {/* Custom Labels / Expense Tags */}
           <div>
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="expense-tags-input" className="block text-xs font-medium text-slate-700">
-                Activity tags <span className="font-normal text-slate-400">(optional)</span>
+                Custom labels / tags <span className="font-normal text-slate-400">(optional)</span>
               </label>
               {tags.length > 0 && (
                 <span className="text-xs text-slate-400 tabular-nums">
@@ -881,8 +881,8 @@ export function ExpenseModal({
                       commitPendingTagInput();
                     }
                   }}
-                  placeholder="e.g. Excursions, Dinner Parties"
-                  maxLength={40}
+                  placeholder="e.g. #group-dinner, #ski-pass"
+                  maxLength={60}
                   className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               </div>
@@ -890,6 +890,7 @@ export function ExpenseModal({
                 type="button"
                 onClick={commitPendingTagInput}
                 disabled={!tagInput.trim()}
+                data-testid="modal-add-tag-button"
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <Plus className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
@@ -907,7 +908,7 @@ export function ExpenseModal({
                     aria-label={`Remove tag '${tag}'`}
                     className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-2 py-1 text-xs font-medium text-blue-800 transition-colors hover:bg-blue-100 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
-                    <span>{tag}</span>
+                    <span>#{tag}</span>
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 ))}
@@ -924,7 +925,7 @@ export function ExpenseModal({
                     onClick={() => handleAddTag(suggestion)}
                     className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-white hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
-                    + {suggestion}
+                    + #{suggestion}
                   </button>
                 ))}
               </div>

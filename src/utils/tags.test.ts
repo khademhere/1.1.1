@@ -3,10 +3,13 @@ import test from 'node:test';
 import type { Expense, Friend, RecurringExpense } from '../types/trip';
 import { filterTripExpenses } from './settlement';
 import {
+  addTagToList,
   collectTripTags,
   computeTagBreakdown,
   normalizeTagList,
   normalizeTagName,
+  parseCommaSeparatedTags,
+  removeTagFromList,
 } from './tags';
 
 const FRIENDS: Friend[] = [
@@ -16,10 +19,27 @@ const FRIENDS: Friend[] = [
 
 test('normalizeTagName and normalizeTagList trim, strip hashes, and deduplicate case-insensitively', () => {
   assert.equal(normalizeTagName('  #Dinner   Parties '), 'Dinner Parties');
+  assert.equal(normalizeTagName('  #group-dinner '), 'group-dinner');
   assert.equal(normalizeTagName('   '), '');
   assert.deepEqual(
     normalizeTagList(['Excursions', ' #excursions ', 'Dinner Parties', '']),
     ['Excursions', 'Dinner Parties'],
+  );
+  assert.deepEqual(
+    parseCommaSeparatedTags('#group-dinner, #ski-pass'),
+    ['group-dinner', 'ski-pass'],
+  );
+  assert.deepEqual(
+    parseCommaSeparatedTags('#group-dinner #ski-pass'),
+    ['group-dinner', 'ski-pass'],
+  );
+  assert.deepEqual(
+    addTagToList(['group-dinner'], '#ski-pass, #GROUP-DINNER'),
+    ['group-dinner', 'ski-pass'],
+  );
+  assert.deepEqual(
+    removeTagFromList(['group-dinner', 'ski-pass'], '#GROUP-DINNER'),
+    ['ski-pass'],
   );
 });
 
@@ -115,7 +135,7 @@ test('collectTripTags merges expense tags and recurring rule tags without duplic
   ]);
 });
 
-test('filterTripExpenses filters by active tag and matches tags in search queries', () => {
+test('filterTripExpenses filters by active tag and matches #-prefixed tags in search queries', () => {
   const expenses: Expense[] = [
     {
       id: 'e1',
@@ -126,24 +146,24 @@ test('filterTripExpenses filters by active tag and matches tags in search querie
       participantIds: ['f1', 'f2'],
       splitMode: 'equal',
       date: '2026-11-15',
-      tags: ['Dinner Parties'],
+      tags: ['group-dinner'],
     },
     {
       id: 'e2',
-      description: 'Bamboo Grove Bikes',
+      description: 'Mountain Gondola',
       amountMinor: 7500,
-      category: 'meals',
+      category: 'transit',
       paidById: 'f2',
       participantIds: ['f1', 'f2'],
       splitMode: 'equal',
       date: '2026-11-16',
-      tags: ['Excursions'],
+      tags: ['ski-pass'],
     },
   ];
 
-  const byTag = filterTripExpenses(expenses, FRIENDS, 'all', '', 'excursions');
+  const byTag = filterTripExpenses(expenses, FRIENDS, 'all', '', '#ski-pass');
   assert.deepEqual(byTag.map((e) => e.id), ['e2']);
 
-  const bySearch = filterTripExpenses(expenses, FRIENDS, 'all', 'dinner parties');
-  assert.deepEqual(bySearch.map((e) => e.id), ['e1']);
+  const byHashSearch = filterTripExpenses(expenses, FRIENDS, 'all', '#group-dinner');
+  assert.deepEqual(byHashSearch.map((e) => e.id), ['e1']);
 });

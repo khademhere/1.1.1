@@ -32,7 +32,13 @@ import {
   computeExpenseShares,
   filterTripExpenses,
 } from '../utils/settlement';
-import { computeTagBreakdown } from '../utils/tags';
+import {
+  DEFAULT_TAG_SUGGESTIONS,
+  addTagToList,
+  computeTagBreakdown,
+  normalizeTagList,
+  removeTagFromList,
+} from '../utils/tags';
 import { buildProofDownloadFilename } from '../utils/settlementProof';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { DailySpendBarChart } from './DailySpendBarChart';
@@ -49,6 +55,7 @@ interface ReceiptsSectionProps {
   onOpenScanExpense: () => void;
   onEditExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
+  onUpdateExpenseTags?: (expenseId: string, tags: string[]) => void;
   onAddComment: (expenseId: string, authorId: string, body: string) => void;
   onDeleteComment: (expenseId: string, commentId: string) => void;
   onEditSettlementProof?: (settlement: Expense) => void;
@@ -74,6 +81,7 @@ export function ReceiptsSection({
   onOpenScanExpense,
   onEditExpense,
   onDeleteExpense,
+  onUpdateExpenseTags,
   onAddComment,
   onDeleteComment,
   onEditSettlementProof,
@@ -86,6 +94,8 @@ export function ReceiptsSection({
   const [searchQuery, setSearchQuery] = useState('');
   const [exported, setExported] = useState(false);
   const [expandedCommentIds, setExpandedCommentIds] = useState<Record<string, boolean>>({});
+  const [expandedTagEditorId, setExpandedTagEditorId] = useState<string | null>(null);
+  const [inlineTagDraft, setInlineTagDraft] = useState('');
   const [previewPhotoExpense, setPreviewPhotoExpense] = useState<Expense | null>(null);
 
   const toggleCommentThread = (expenseId: string) => {
@@ -93,6 +103,11 @@ export function ReceiptsSection({
       ...prev,
       [expenseId]: !prev[expenseId],
     }));
+  };
+
+  const toggleInlineTagEditor = (expenseId: string) => {
+    setInlineTagDraft('');
+    setExpandedTagEditorId((prev) => (prev === expenseId ? null : expenseId));
   };
 
   useEffect(() => {
@@ -230,11 +245,11 @@ export function ReceiptsSection({
             <div
               className="flex flex-wrap items-center gap-1.5"
               role="group"
-              aria-label="Filter receipts by activity tag"
+              aria-label="Filter receipts by tag"
             >
-              <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                 <Tag className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                <span>Activities</span>
+                <span>Tags</span>
               </span>
               <button
                 type="button"
@@ -271,7 +286,7 @@ export function ReceiptsSection({
                         : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70 hover:text-slate-900'
                     }`}
                   >
-                    <span>{item.tag}</span>
+                    <span>#{item.tag}</span>
                     <span
                       className={`tabular-nums ${
                         isActive ? 'text-blue-100' : 'text-slate-500'
@@ -290,7 +305,7 @@ export function ReceiptsSection({
                 data-testid="active-tag-summary"
               >
                 <span>
-                  {activeTagSummary.tag}:{' '}
+                  #{activeTagSummary.tag}:{' '}
                   <span className="font-mono font-semibold text-slate-900">
                     {formatMinorUnits(activeTagSummary.totalMinor, currency)}
                   </span>{' '}
@@ -445,7 +460,7 @@ export function ReceiptsSection({
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search receipts..."
+                  placeholder="Search receipts or #tags..."
                   className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               </div>
@@ -602,6 +617,21 @@ export function ReceiptsSection({
                               </span>
                             </>
                           )}
+                          {onUpdateExpenseTags && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <button
+                                type="button"
+                                onClick={() => toggleInlineTagEditor(exp.id)}
+                                aria-expanded={expandedTagEditorId === exp.id}
+                                aria-label={`Edit tags on '${exp.description}'`}
+                                data-testid={`quick-tag-toggle-${exp.id}`}
+                                className="font-medium text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                              >
+                                {expandedTagEditorId === exp.id ? 'Done tags' : '+ tag'}
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -681,6 +711,104 @@ export function ReceiptsSection({
                       </div>
                     </div>
                   </div>
+
+                  {onUpdateExpenseTags && expandedTagEditorId === exp.id && (
+                    <div
+                      data-testid={`inline-tag-editor-${exp.id}`}
+                      className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+                    >
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!inlineTagDraft.trim()) return;
+                          onUpdateExpenseTags(
+                            exp.id,
+                            addTagToList(exp.tags, inlineTagDraft),
+                          );
+                          setInlineTagDraft('');
+                        }}
+                        className="flex items-center gap-2"
+                      >
+                        <label htmlFor={`inline-tag-input-${exp.id}`} className="sr-only">
+                          Add custom tag to {exp.description}
+                        </label>
+                        <input
+                          id={`inline-tag-input-${exp.id}`}
+                          type="text"
+                          value={inlineTagDraft}
+                          onChange={(e) => setInlineTagDraft(e.target.value)}
+                          placeholder="Add custom label (e.g. #group-dinner, #ski-pass)"
+                          maxLength={60}
+                          className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!inlineTagDraft.trim()}
+                          data-testid={`inline-tag-submit-${exp.id}`}
+                          className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          <span>Add Tag</span>
+                        </button>
+                      </form>
+
+                      {(exp.tags?.length ?? 0) > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs text-slate-500">Current:</span>
+                          {normalizeTagList(exp.tags).map((tag) => (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() =>
+                                onUpdateExpenseTags(
+                                  exp.id,
+                                  removeTagFromList(exp.tags, tag),
+                                )
+                              }
+                              aria-label={`Remove tag '${tag}' from '${exp.description}'`}
+                              className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800 hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                            >
+                              <span>#{tag}</span>
+                              <X className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {(() => {
+                        const currentKeys = new Set(
+                          (exp.tags ?? []).map((t) => t.toLowerCase()),
+                        );
+                        const suggestions = normalizeTagList([
+                          ...tagBreakdown.map((item) => item.tag),
+                          ...DEFAULT_TAG_SUGGESTIONS,
+                        ])
+                          .filter((t) => !currentKeys.has(t.toLowerCase()))
+                          .slice(0, 5);
+                        if (suggestions.length === 0) return null;
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="text-slate-400">Quick add:</span>
+                            {suggestions.map((suggestion) => (
+                              <button
+                                key={suggestion}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateExpenseTags(
+                                    exp.id,
+                                    addTagToList(exp.tags, suggestion),
+                                  )
+                                }
+                                className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                              >
+                                + #{suggestion}
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
 
                   {isThreadOpen && (
                     <ReceiptCommentsThread
