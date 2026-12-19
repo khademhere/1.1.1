@@ -30,6 +30,7 @@ interface RecurringExpensesPanelProps {
   onToggleRecurring: (ruleId: string) => void;
   onDeleteRecurring: (ruleId: string) => void;
   onRestoreSkipped: (ruleId: string) => void;
+  embedded?: boolean;
 }
 
 export function RecurringExpensesPanel({
@@ -43,6 +44,7 @@ export function RecurringExpensesPanel({
   onToggleRecurring,
   onDeleteRecurring,
   onRestoreSkipped,
+  embedded = false,
 }: RecurringExpensesPanelProps) {
   const friendMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -99,19 +101,30 @@ export function RecurringExpensesPanel({
   return (
     <section
       id="recurring"
-      aria-labelledby="recurring-heading"
-      className="scroll-mt-20 rounded-xl border border-slate-200 bg-white"
+      aria-label={embedded ? 'Recurring Expenses' : undefined}
+      aria-labelledby={embedded ? undefined : 'recurring-heading'}
+      className={
+        embedded
+          ? 'scroll-mt-20'
+          : 'scroll-mt-20 rounded-xl border border-slate-200 bg-white'
+      }
       data-testid="recurring-expenses-panel"
     >
-      <div className="flex items-start justify-between gap-3 border-b border-slate-200 p-5">
+      <div
+        className={`flex items-center justify-between gap-3 border-b border-slate-200 ${
+          embedded ? 'px-4 py-3' : 'items-start p-5'
+        }`}
+      >
         <div className="min-w-0">
-          <h2
-            id="recurring-heading"
-            className="font-display text-lg font-semibold text-slate-900"
-          >
-            Recurring Expenses
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+          {!embedded && (
+            <h2
+              id="recurring-heading"
+              className="font-display text-lg font-semibold text-slate-900"
+            >
+              Recurring Expenses
+            </h2>
+          )}
+          <p className={`${embedded ? '' : 'mt-0.5 '}text-xs text-slate-500 tabular-nums`}>
             Auto-synced across {durationDays}{' '}
             {durationDays === 1 ? 'day' : 'days'} ({rangeLabel})
           </p>

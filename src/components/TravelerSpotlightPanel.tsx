@@ -9,6 +9,7 @@ interface TravelerSpotlightPanelProps {
   myFriendId?: string | null;
   onSelectFriend: (friendId: string) => void;
   currency: CurrencyCode;
+  embedded?: boolean;
 }
 
 const CATEGORY_BAR_COLOR: Record<string, string> = {
@@ -24,6 +25,7 @@ export function TravelerSpotlightPanel({
   myFriendId,
   onSelectFriend,
   currency,
+  embedded = false,
 }: TravelerSpotlightPanelProps) {
   const activeProfile =
     summary.profiles.find((p) => p.friendId === selectedFriendId) ??
@@ -50,25 +52,32 @@ export function TravelerSpotlightPanel({
   return (
     <section
       id="traveler-spotlight"
-      aria-labelledby="traveler-spotlight-heading"
+      aria-label={embedded ? 'Traveler Spend Spotlight' : undefined}
+      aria-labelledby={embedded ? undefined : 'traveler-spotlight-heading'}
       data-testid="traveler-spotlight-panel"
-      className="rounded-xl border border-slate-200 bg-white"
+      className={embedded ? '' : 'rounded-xl border border-slate-200 bg-white'}
     >
-      <div className="border-b border-slate-200 p-5 space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2
-              id="traveler-spotlight-heading"
-              className="font-display text-lg font-semibold text-slate-900"
-            >
-              Traveler Spend Spotlight
-            </h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Personal cost, out-of-pocket spend, and category mix per person.
-            </p>
+      <div
+        className={`border-b border-slate-200 space-y-3 ${
+          embedded ? 'px-4 py-3.5' : 'p-5'
+        }`}
+      >
+        {!embedded && (
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2
+                id="traveler-spotlight-heading"
+                className="font-display text-lg font-semibold text-slate-900"
+              >
+                Traveler Spend Spotlight
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-500">
+                Personal cost, out-of-pocket spend, and category mix per person.
+              </p>
+            </div>
+            <UserCheck className="h-4 w-4 text-blue-700 shrink-0 mt-1" aria-hidden="true" />
           </div>
-          <UserCheck className="h-4 w-4 text-blue-700 shrink-0 mt-1" aria-hidden="true" />
-        </div>
+        )}
 
         {/* Traveler Selector */}
         <div
@@ -154,7 +163,7 @@ export function TravelerSpotlightPanel({
       </div>
 
       {/* Category Stats */}
-      <div className="p-5 space-y-3">
+      <div className={embedded ? 'p-4 space-y-3' : 'p-5 space-y-3'}>
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-slate-800">
             {activeProfile.name}

@@ -57,6 +57,7 @@ import {
   parseCommaSeparatedTags,
 } from '../utils/tags';
 import { isValidExpensePhotoDataUrl } from '../utils/expensePhoto';
+import type { ParsedQuickExpense } from '../utils/quickExpense';
 import { ExpensePhotoPicker } from './ExpensePhotoPicker';
 import { ReceiptScannerPanel } from './ReceiptScannerPanel';
 
@@ -74,6 +75,7 @@ interface ExpenseModalProps {
   editingExpense: Expense | null;
   editingRecurring?: RecurringExpense | null;
   initialSchedule?: ExpenseSchedule;
+  initialDraft?: ParsedQuickExpense | null;
   tripStartDate: string;
   tripEndDate: string;
   friends: Friend[];
@@ -94,6 +96,7 @@ export function ExpenseModal({
   editingExpense,
   editingRecurring = null,
   initialSchedule = 'once',
+  initialDraft = null,
   tripStartDate,
   tripEndDate,
   friends,
@@ -262,6 +265,85 @@ export function ExpenseModal({
           ? source.photoDataUrl
           : undefined,
       );
+    } else if (initialDraft) {
+      const sameCurrency = initialDraft.currency === currency;
+      const validParticipants = initialDraft.participantIds.filter((id) =>
+        friends.some((f) => f.id === id),
+      );
+      const nextParticipants =
+        validParticipants.length > 0 ? validParticipants : friends.map((f) => f.id);
+      const validPayerId = friends.some((f) => f.id === initialDraft.paidById)
+        ? initialDraft.paidById
+        : (friends[0]?.id ?? '');
+      const hasMultiPayer =
+        sameCurrency &&
+        Boolean(
+          initialDraft.paidBySharesMinor &&
+            Object.keys(initialDraft.paidBySharesMinor).length >= 2,
+        );
+
+      setSchedule('once');
+      setDescription(initialDraft.description);
+      setReceiptCurrency(initialDraft.currency);
+      setAmountInput(
+        formatMinorUnitsInput(initialDraft.amountMinor, initialDraft.currency),
+      );
+      setRateInput('');
+      setPreserveEditRate(false);
+      setCategory(initialDraft.category);
+      setPaidById(validPayerId);
+      setPayerMode(hasMultiPayer ? 'multiple' : 'single');
+      const draftPayerInputs: Record<string, string> = {};
+      if (hasMultiPayer && initialDraft.paidBySharesMinor) {
+        for (const f of friends) {
+          const val = initialDraft.paidBySharesMinor[f.id] ?? 0;
+          draftPayerInputs[f.id] =
+            val > 0 ? formatMinorUnitsInput(val, currency) : '';
+        }
+      }
+      setPayerInputs(draftPayerInputs);
+      setDate(initialDraft.date || new Date().toISOString().slice(0, 10));
+      setParticipantIds(nextParticipants);
+      const nextSplitMode =
+        !sameCurrency && initialDraft.splitMode === 'custom'
+          ? 'equal'
+          : initialDraft.splitMode;
+      setSplitMode(nextSplitMode);
+
+      const draftCustom: Record<string, string> = {};
+      const draftWeights: Record<string, string> = {};
+      const draftPercentages: Record<string, string> = {};
+      const evenPct = distributeEvenPercentages(nextParticipants);
+      for (const f of friends) {
+        const customVal = sameCurrency
+          ? initialDraft.customSharesMinor?.[f.id]
+          : undefined;
+        draftCustom[f.id] =
+          customVal !== undefined
+            ? formatMinorUnitsInput(customVal, currency)
+            : baseCurrencyConfig.decimals === 0
+              ? '0'
+              : '0.00';
+        const w = initialDraft.splitWeights?.[f.id];
+        draftWeights[f.id] = w !== undefined ? String(w) : '1';
+        const pct = initialDraft.splitPercentages?.[f.id] ?? evenPct[f.id];
+        draftPercentages[f.id] = pct !== undefined ? String(pct) : '0';
+      }
+      setCustomInputs(draftCustom);
+      setWeightInputs(draftWeights);
+      setPercentageInputs(draftPercentages);
+      setLineItemDrafts([
+        {
+          id: `li-${Date.now().toString(36)}-1`,
+          label: '',
+          amountInput: '',
+          participantIds: friends.map((f) => f.id),
+        },
+      ]);
+      setTaxInput('');
+      setTipInput('');
+      setTags(normalizeTagList(initialDraft.tags));
+      setPhotoDataUrl(undefined);
     } else {
       const today = new Date().toISOString().slice(0, 10);
       setSchedule(initialSchedule);
@@ -315,6 +397,7 @@ export function ExpenseModal({
     editingExpense,
     editingRecurring,
     initialSchedule,
+    initialDraft,
     tripStartDate,
     friends,
     myFriendId,

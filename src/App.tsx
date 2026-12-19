@@ -12,11 +12,12 @@ import { BalancesPanel } from './components/BalancesPanel';
 import { CloudShareModal } from './components/CloudShareModal';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ExpenseModal } from './components/ExpenseModal';
+import { LedgerInsightsDrawer } from './components/LedgerInsightsDrawer';
 import { PackingWorkspace } from './components/PackingWorkspace';
 import { PaymentQrModal } from './components/PaymentQrModal';
 import { PdfExportModal } from './components/PdfExportModal';
+import { QuickExpenseBar } from './components/QuickExpenseBar';
 import { ReceiptsSection } from './components/ReceiptsSection';
-import { RecurringExpensesPanel } from './components/RecurringExpensesPanel';
 import {
   SettlementPaymentModal,
   buildTargetFromTransfer,
@@ -25,7 +26,6 @@ import {
 } from './components/SettlementPaymentModal';
 import { TopBar, type WorkspaceView } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
-import { TravelerSpotlightPanel } from './components/TravelerSpotlightPanel';
 import { TripHeader } from './components/TripHeader';
 import { TripManagerModal } from './components/TripManagerModal';
 import { TripPollsPanel } from './components/TripPollsPanel';
@@ -102,6 +102,7 @@ import {
   deleteExpenseComment,
 } from './utils/comments';
 import { buildCsvFilename, buildExpensesCsv } from './utils/csv';
+import type { ParsedQuickExpense } from './utils/quickExpense';
 import {
   deriveDefaultTripDates,
   isValidTripDate,
@@ -226,6 +227,7 @@ export default function App() {
   const [initialSchedule, setInitialSchedule] = useState<'once' | RecurrenceFrequency>('once');
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [editingRecurring, setEditingRecurring] = useState<RecurringExpense | null>(null);
+  const [quickDraft, setQuickDraft] = useState<ParsedQuickExpense | null>(null);
   const [settlementModalTarget, setSettlementModalTarget] =
     useState<SettlementModalTarget | null>(null);
   const [payQrTransfer, setPayQrTransfer] = useState<Transfer | null>(null);
@@ -609,6 +611,7 @@ export default function App() {
   const handleOpenAddExpense = () => {
     setEditingExpense(null);
     setEditingRecurring(null);
+    setQuickDraft(null);
     setInitialSchedule('once');
     setAutoStartCamera(false);
     setModalOpen(true);
@@ -617,6 +620,7 @@ export default function App() {
   const handleOpenAddRecurring = () => {
     setEditingExpense(null);
     setEditingRecurring(null);
+    setQuickDraft(null);
     setInitialSchedule('weekly');
     setAutoStartCamera(false);
     setModalOpen(true);
@@ -625,13 +629,24 @@ export default function App() {
   const handleOpenScanExpense = () => {
     setEditingExpense(null);
     setEditingRecurring(null);
+    setQuickDraft(null);
     setInitialSchedule('once');
     setAutoStartCamera(true);
     setModalOpen(true);
   };
 
+  const handleReviewQuickDraft = (draft: ParsedQuickExpense) => {
+    setEditingExpense(null);
+    setEditingRecurring(null);
+    setQuickDraft(draft);
+    setInitialSchedule('once');
+    setAutoStartCamera(false);
+    setModalOpen(true);
+  };
+
   const handleEditRecurring = (rule: RecurringExpense) => {
     setEditingExpense(null);
+    setQuickDraft(null);
     setEditingRecurring(rule);
     setInitialSchedule(rule.frequency);
     setAutoStartCamera(false);
@@ -647,6 +662,7 @@ export default function App() {
       }
     }
     setEditingRecurring(null);
+    setQuickDraft(null);
     setEditingExpense(expense);
     setInitialSchedule('once');
     setAutoStartCamera(false);
@@ -1678,6 +1694,7 @@ export default function App() {
     setAutoStartCamera(false);
     setEditingExpense(null);
     setEditingRecurring(null);
+    setQuickDraft(null);
     setSettlementModalTarget(null);
     setPayQrTransfer(null);
     setPdfModalOpen(false);
@@ -2000,83 +2017,90 @@ export default function App() {
             />
           </div>
         ) : (
-          <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-            <div className="lg:col-span-7">
-              <ReceiptsSection
-                expenses={trip.expenses}
-                friends={trip.friends}
-                myFriendId={myFriendId}
-                currency={trip.currency}
-                tripStartDate={tripDates.startDate}
-                tripEndDate={tripDates.endDate}
-                categoryBreakdown={categoryBreakdown}
-                onOpenAddExpense={handleOpenAddExpense}
-                onOpenScanExpense={handleOpenScanExpense}
-                onEditExpense={handleEditExpense}
-                onDeleteExpense={handleDeleteExpense}
-                onUpdateExpenseTags={handleUpdateExpenseTags}
-                onAddComment={handleAddComment}
-                onDeleteComment={handleDeleteComment}
-                onEditSettlementProof={handleEditSettlementProof}
-                onExportCsv={handleExportCsv}
-                onOpenExportPdf={() => setPdfModalOpen(true)}
-              />
-            </div>
+          <div className="mt-5 space-y-5">
+            <QuickExpenseBar
+              friends={trip.friends}
+              myFriendId={myFriendId}
+              currency={trip.currency}
+              todayIso={todayStr}
+              onQuickAdd={(expenseData) => handleSaveExpense(expenseData)}
+              onReviewDraft={handleReviewQuickDraft}
+            />
 
-            <div className="space-y-6 lg:col-span-5">
-              <TransfersPanel
-                transfers={transfers}
-                friends={trip.friends}
-                hasExpenses={tripReceiptCount > 0}
-                currency={trip.currency}
-                summaryText={summaryText}
-                onMarkPaid={handleMarkPaid}
-                onOpenPayQr={setPayQrTransfer}
-              />
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+              <div className="lg:col-span-7">
+                <ReceiptsSection
+                  expenses={trip.expenses}
+                  friends={trip.friends}
+                  myFriendId={myFriendId}
+                  currency={trip.currency}
+                  tripStartDate={tripDates.startDate}
+                  tripEndDate={tripDates.endDate}
+                  categoryBreakdown={categoryBreakdown}
+                  onOpenAddExpense={handleOpenAddExpense}
+                  onOpenScanExpense={handleOpenScanExpense}
+                  onEditExpense={handleEditExpense}
+                  onDeleteExpense={handleDeleteExpense}
+                  onUpdateExpenseTags={handleUpdateExpenseTags}
+                  onAddComment={handleAddComment}
+                  onDeleteComment={handleDeleteComment}
+                  onEditSettlementProof={handleEditSettlementProof}
+                  onExportCsv={handleExportCsv}
+                  onOpenExportPdf={() => setPdfModalOpen(true)}
+                />
+              </div>
 
-              <BalancesPanel
-                balances={balances}
-                friends={trip.friends}
-                currency={trip.currency}
-                selectedFriendId={effectiveSelectedFriendId}
-                myFriendId={myFriendId}
-                currentUserUid={user?.uid}
-                memberProfiles={trip.memberProfiles}
-                onSelectFriend={setSelectedFriendId}
-                onClaimFriend={handleClaimFriend}
-                onUpdateFriendHandles={handleUpdateFriendPaymentHandles}
-                onAddFriend={handleAddFriend}
-                onRemoveFriend={handleRemoveFriend}
-              />
+              <div className="space-y-6 lg:col-span-5">
+                <TransfersPanel
+                  transfers={transfers}
+                  friends={trip.friends}
+                  hasExpenses={tripReceiptCount > 0}
+                  currency={trip.currency}
+                  summaryText={summaryText}
+                  onMarkPaid={handleMarkPaid}
+                  onOpenPayQr={setPayQrTransfer}
+                />
 
-              <TravelerSpotlightPanel
-                summary={travelerSummary}
-                selectedFriendId={effectiveSelectedFriendId}
-                myFriendId={myFriendId}
-                onSelectFriend={setSelectedFriendId}
-                currency={trip.currency}
-              />
+                <BalancesPanel
+                  balances={balances}
+                  friends={trip.friends}
+                  currency={trip.currency}
+                  selectedFriendId={effectiveSelectedFriendId}
+                  myFriendId={myFriendId}
+                  currentUserUid={user?.uid}
+                  memberProfiles={trip.memberProfiles}
+                  onSelectFriend={setSelectedFriendId}
+                  onClaimFriend={handleClaimFriend}
+                  onUpdateFriendHandles={handleUpdateFriendPaymentHandles}
+                  onAddFriend={handleAddFriend}
+                  onRemoveFriend={handleRemoveFriend}
+                />
 
-              <RecurringExpensesPanel
-                recurringExpenses={recurringExpenses}
-                friends={trip.friends}
-                currency={trip.currency}
-                tripStartDate={tripDates.startDate}
-                tripEndDate={tripDates.endDate}
-                onOpenAddRecurring={handleOpenAddRecurring}
-                onEditRecurring={handleEditRecurring}
-                onToggleRecurring={handleToggleRecurring}
-                onDeleteRecurring={handleDeleteRecurring}
-                onRestoreSkipped={handleRestoreSkippedRecurring}
-              />
+                <LedgerInsightsDrawer
+                  summary={travelerSummary}
+                  selectedFriendId={effectiveSelectedFriendId}
+                  myFriendId={myFriendId}
+                  onSelectFriend={setSelectedFriendId}
+                  recurringExpenses={recurringExpenses}
+                  friends={trip.friends}
+                  currency={trip.currency}
+                  tripStartDate={tripDates.startDate}
+                  tripEndDate={tripDates.endDate}
+                  onOpenAddRecurring={handleOpenAddRecurring}
+                  onEditRecurring={handleEditRecurring}
+                  onToggleRecurring={handleToggleRecurring}
+                  onDeleteRecurring={handleDeleteRecurring}
+                  onRestoreSkipped={handleRestoreSkippedRecurring}
+                />
 
-              <RecentActivityPreview
-                entries={trip.activityLog ?? []}
-                myFriendId={myFriendId}
-                myUid={user?.uid}
-                onUndo={handleUndoActivity}
-                onViewAll={() => setActiveView('activity')}
-              />
+                <RecentActivityPreview
+                  entries={trip.activityLog ?? []}
+                  myFriendId={myFriendId}
+                  myUid={user?.uid}
+                  onUndo={handleUndoActivity}
+                  onViewAll={() => setActiveView('activity')}
+                />
+              </div>
             </div>
           </div>
         )}
@@ -2119,6 +2143,7 @@ export default function App() {
         editingExpense={editingExpense}
         editingRecurring={editingRecurring}
         initialSchedule={initialSchedule}
+        initialDraft={quickDraft}
         tripStartDate={tripDates.startDate}
         tripEndDate={tripDates.endDate}
         friends={trip.friends}
@@ -2131,6 +2156,7 @@ export default function App() {
           setAutoStartCamera(false);
           setEditingExpense(null);
           setEditingRecurring(null);
+          setQuickDraft(null);
         }}
         onSave={handleSaveExpense}
         onSaveRecurring={handleSaveRecurring}
