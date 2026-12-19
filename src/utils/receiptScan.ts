@@ -1,5 +1,13 @@
 import type { CurrencyCode, ExpenseCategory } from '../types/trip.ts';
 import { CURRENCIES, getCurrencyConfig } from './currency.ts';
+import {
+  detectCurrencyCandidatesFromSymbol,
+  isValidCoordinates,
+  normalizeCountryCode,
+  normalizeWorldCurrencyCode,
+  type DetectedReceiptLocation,
+  type GeoCoordinates,
+} from './receiptGeo.ts';
 
 export const ALLOWED_RECEIPT_MIME_TYPES = [
   'image/jpeg',
@@ -20,6 +28,9 @@ export interface ScannedReceiptData {
   merchant: string | null;
   totalAmount: number | null;
   currency: CurrencyCode | null;
+  currencySymbol?: string | null;
+  detectedCurrencyCode?: string | null;
+  detectedLocation?: DetectedReceiptLocation | null;
   date: string | null;
   category: ExpenseCategory | null;
   lineItems?: ScannedReceiptLineItem[];
@@ -32,6 +43,7 @@ export type ScanRequestValidationResult =
       ok: true;
       imageBase64: string;
       mimeType: AllowedReceiptMimeType;
+      geoHint?: GeoCoordinates;
     }
   | {
       ok: false;
@@ -100,10 +112,29 @@ export function validateScanReceiptPayload(
     };
   }
 
+  let geoHint: GeoCoordinates | undefined;
+  if (record.geoHint && typeof record.geoHint === 'object' && !Array.isArray(record.geoHint)) {
+    const g = record.geoHint as Record<string, unknown>;
+    if (!isValidCoordinates(g.lat, g.lng)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Invalid geoHint coordinates.',
+      };
+    }
+    const source = g.source === 'exif' || g.source === 'device' ? g.source : 'device';
+    geoHint = {
+      lat: Number((g.lat as number).toFixed(6)),
+      lng: Number((g.lng as number).toFixed(6)),
+      source,
+    };
+  }
+
   return {
     ok: true,
     imageBase64: base64Body,
     mimeType: rawMime,
+    ...(geoHint ? { geoHint } : {}),
   };
 }
 
@@ -188,7 +219,54 @@ export function parseScannedReceiptJson(rawText: string): ScannedReceiptData | n
   const merchant = rawMerchant.length > 0 ? rawMerchant : null;
 
   const totalAmount = parsePositiveAmount(obj.totalAmount);
-  const currency = normalizeCurrencyCode(obj.currency);
+  const rawCurrencyCode = normalizeWorldCurrencyCode(obj.currency);
+  const currencySymbol =
+    typeof obj.currencySymbol === 'string'
+      ? obj.currencySymbol.replace(/\s+/g, ' ').trim().slice(0, 12) || null
+      : null;
+
+  const detectedLocationRaw = obj.detectedLocation;
+  let detectedLocation: DetectedReceiptLocation | null = null;
+  if (
+    detectedLocationRaw &&
+    typeof detectedLocationRaw === 'object' &&
+    !Array.isArray(detectedLocationRaw)
+  ) {
+    const locObj = detectedLocationRaw as Record<string, unknown>;
+    const city =
+      typeof locObj.city === 'string'
+        ? locObj.city.replace(/\s+/g, ' ').trim().slice(0, 60)
+        : '';
+    const country =
+      typeof locObj.country === 'string'
+        ? locObj.country.replace(/\s+/g, ' ').trim().slice(0, 60)
+        : '';
+    const address =
+      typeof locObj.address === 'string'
+        ? locObj.address.replace(/\s+/g, ' ').trim().slice(0, 120)
+        : '';
+    const countryCode = normalizeCountryCode(locObj.countryCode, country);
+    if (city || country || countryCode || address) {
+      detectedLocation = {
+        ...(city ? { city } : {}),
+        ...(country ? { country } : {}),
+        ...(countryCode ? { countryCode } : {}),
+        ...(address ? { address } : {}),
+      };
+    }
+  }
+
+  let resolvedWorldCode = rawCurrencyCode;
+  let currency = normalizeCurrencyCode(obj.currency);
+  if (currencySymbol) {
+    const candidates = detectCurrencyCandidatesFromSymbol(currencySymbol);
+    if (!resolvedWorldCode && candidates.length === 1) {
+      resolvedWorldCode = candidates[0];
+    }
+    if (!currency && candidates.length === 1) {
+      currency = normalizeCurrencyCode(candidates[0]);
+    }
+  }
 
   const rawDate = typeof obj.date === 'string' ? obj.date.trim() : '';
   const date = isValidIsoDate(rawDate) ? rawDate : null;
@@ -229,6 +307,19 @@ export function parseScannedReceiptJson(rawText: string): ScannedReceiptData | n
     category,
   };
 
+  if (currencySymbol) {
+    result.currencySymbol = currencySymbol;
+  }
+  if (resolvedWorldCode && resolvedWorldCode !== currency) {
+    result.detectedCurrencyCode = resolvedWorldCode;
+  } else if (currency) {
+    if (currencySymbol || detectedLocation) {
+      result.detectedCurrencyCode = currency;
+    }
+  }
+  if (detectedLocation) {
+    result.detectedLocation = detectedLocation;
+  }
   if (lineItems.length > 0) {
     result.lineItems = lineItems;
   }

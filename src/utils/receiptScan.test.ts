@@ -63,7 +63,7 @@ test('parseScannedReceiptJson normalizes markdown-fenced Gemini JSON output', ()
   });
 });
 
-test('parseScannedReceiptJson drops invalid dates and unsupported currencies while keeping valid fields', () => {
+test('parseScannedReceiptJson drops invalid dates and keeps non-ledger world currency in detectedCurrencyCode', () => {
   const raw = JSON.stringify({
     merchant: 'Zurich SBB Rail',
     totalAmount: '48.50',
@@ -77,6 +77,7 @@ test('parseScannedReceiptJson drops invalid dates and unsupported currencies whi
     merchant: 'Zurich SBB Rail',
     totalAmount: 48.5,
     currency: null,
+    detectedCurrencyCode: 'CHF',
     date: null,
     category: 'transit',
   });
@@ -130,4 +131,74 @@ test('parseScannedReceiptJson extracts valid lineItems, taxAmount, and tipAmount
     taxAmount: 4.5,
     tipAmount: 8.3,
   });
+});
+
+test('parseScannedReceiptJson preserves currencySymbol and detectedLocation and infers unique symbols', () => {
+  const raw = JSON.stringify({
+    merchant: 'Jay Fai Bangkok',
+    totalAmount: 1450,
+    currency: '',
+    currencySymbol: '฿',
+    date: '2026-11-20',
+    category: 'meals',
+    detectedLocation: {
+      city: 'Bangkok',
+      country: 'Thailand',
+      countryCode: 'TH',
+      address: '327 Maha Chai Rd, Phra Nakhon',
+    },
+  });
+
+  const parsed = parseScannedReceiptJson(raw);
+  assert.deepEqual(parsed, {
+    merchant: 'Jay Fai Bangkok',
+    totalAmount: 1450,
+    currency: null,
+    currencySymbol: '฿',
+    detectedCurrencyCode: 'THB',
+    date: '2026-11-20',
+    category: 'meals',
+    detectedLocation: {
+      city: 'Bangkok',
+      country: 'Thailand',
+      countryCode: 'TH',
+      address: '327 Maha Chai Rd, Phra Nakhon',
+    },
+  });
+
+  const eurBySymbol = parseScannedReceiptJson(
+    JSON.stringify({
+      merchant: 'Cafe de Flore',
+      totalAmount: 24.5,
+      currency: '',
+      currencySymbol: '€',
+      date: '2026-11-20',
+      category: 'meals',
+    }),
+  );
+  assert.equal(eurBySymbol?.currency, 'EUR');
+  assert.equal(eurBySymbol?.currencySymbol, '€');
+});
+
+test('validateScanReceiptPayload validates optional geoHint coordinates', () => {
+  const sampleBase64 = Buffer.from('fake-jpeg-bytes').toString('base64');
+  const valid = validateScanReceiptPayload({
+    imageBase64: sampleBase64,
+    mimeType: 'image/jpeg',
+    geoHint: { lat: 35.6762, lng: 139.6503, source: 'exif' },
+  });
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.deepEqual(valid.geoHint, { lat: 35.6762, lng: 139.6503, source: 'exif' });
+  }
+
+  const invalid = validateScanReceiptPayload({
+    imageBase64: sampleBase64,
+    mimeType: 'image/jpeg',
+    geoHint: { lat: 120, lng: 139.6503, source: 'device' },
+  });
+  assert.equal(invalid.ok, false);
+  if (!invalid.ok) {
+    assert.equal(invalid.status, 400);
+  }
 });

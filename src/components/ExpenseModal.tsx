@@ -39,6 +39,10 @@ import {
   type ScannedReceiptData,
 } from '../utils/receiptScan';
 import {
+  convertRawAmountByRate,
+  type ResolvedCurrencyLocation,
+} from '../utils/receiptGeo';
+import {
   computeTripDurationDays,
   formatShortIsoDate,
   formatTripDateRange,
@@ -703,13 +707,17 @@ export function ExpenseModal({
     if (error) setError(null);
   };
 
-  const handleScannedReceipt = (data: ScannedReceiptData) => {
-    const targetCurrency = data.currency ?? receiptCurrency;
+  const handleScannedReceipt = (
+    data: ScannedReceiptData,
+    resolved?: ResolvedCurrencyLocation,
+  ) => {
+    const resolvedLedger = resolved?.ledgerCurrency ?? data.currency;
+    const targetCurrency = resolvedLedger ?? receiptCurrency;
     if (data.merchant) {
       setDescription(data.merchant);
     }
-    if (data.currency && data.currency !== receiptCurrency) {
-      handleReceiptCurrencyChange(data.currency);
+    if (resolvedLedger && resolvedLedger !== receiptCurrency) {
+      handleReceiptCurrencyChange(resolvedLedger);
     }
     if (data.date) {
       setDate(data.date);
@@ -745,6 +753,62 @@ export function ExpenseModal({
       );
     } else if (data.totalAmount !== null) {
       setAmountInput(formatExtractedAmountInput(data.totalAmount, targetCurrency));
+    }
+
+    if (error) setError(null);
+  };
+
+  const handleApplyWorldConversion = (payload: {
+    sourceCurrencyCode: string;
+    rate: number;
+    extracted: ScannedReceiptData;
+  }) => {
+    const { rate, extracted } = payload;
+    handleReceiptCurrencyChange(currency);
+
+    const hasScannedItems =
+      schedule === 'once' &&
+      Array.isArray(extracted.lineItems) &&
+      extracted.lineItems.length > 0;
+
+    if (hasScannedItems && extracted.lineItems) {
+      const allFriendIds = friends.map((f) => f.id);
+      const stamp = Date.now().toString(36);
+      setSplitMode('itemized');
+      setLineItemDrafts(
+        extracted.lineItems.map((item, idx) => ({
+          id: `li-fx-${stamp}-${idx}`,
+          label: item.label,
+          amountInput: formatExtractedAmountInput(
+            convertRawAmountByRate(item.amount, rate, currency),
+            currency,
+          ),
+          participantIds: allFriendIds,
+        })),
+      );
+      setTaxInput(
+        extracted.taxAmount && extracted.taxAmount > 0
+          ? formatExtractedAmountInput(
+              convertRawAmountByRate(extracted.taxAmount, rate, currency),
+              currency,
+            )
+          : '',
+      );
+      setTipInput(
+        extracted.tipAmount && extracted.tipAmount > 0
+          ? formatExtractedAmountInput(
+              convertRawAmountByRate(extracted.tipAmount, rate, currency),
+              currency,
+            )
+          : '',
+      );
+    } else if (extracted.totalAmount !== null) {
+      setAmountInput(
+        formatExtractedAmountInput(
+          convertRawAmountByRate(extracted.totalAmount, rate, currency),
+          currency,
+        ),
+      );
     }
 
     if (error) setError(null);
@@ -1026,7 +1090,9 @@ export function ExpenseModal({
               isModalOpen={isOpen}
               autoStartCamera={autoStartCamera}
               fallbackCurrency={receiptCurrency}
+              tripCurrency={currency}
               onExtracted={handleScannedReceipt}
+              onApplyWorldConversion={handleApplyWorldConversion}
               onPhotoCaptured={(capturedUrl) => {
                 if (isValidExpensePhotoDataUrl(capturedUrl)) {
                   setPhotoDataUrl(capturedUrl);

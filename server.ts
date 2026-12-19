@@ -89,11 +89,15 @@ async function createApp() {
     }
 
     try {
+      const geoPromptHint = validation.geoHint
+        ? ` Capture location coordinates (${validation.geoHint.source === 'exif' ? 'photo EXIF GPS' : 'device GPS'}): ${validation.geoHint.lat.toFixed(4)}, ${validation.geoHint.lng.toFixed(4)}. Use these coordinates only to disambiguate ambiguous symbols like ¥ or $ when no explicit ISO code or printed address overrides them.`
+        : '';
+
       const interaction = await ai.interactions.create({
         model: GEMINI_MODEL,
         store: false,
         system_instruction:
-          'You are a precise itemized receipt parser for a group travel expense splitter. Extract only values visibly printed on the receipt image. Prefer the final grand total (including tax/tip) over subtotals. Put individual dishes, drinks, tickets, or products in lineItems—never put subtotal, tax, tip, service fee summaries, discounts, or grand total lines inside lineItems. Format dates strictly as YYYY-MM-DD.',
+          'You are a precise itemized receipt parser for a group travel expense splitter. Extract only values visibly printed on the receipt image. Prefer the final grand total (including tax/tip) over subtotals. Put individual dishes, drinks, tickets, or products in lineItems—never put subtotal, tax, tip, service fee summaries, discounts, or grand total lines inside lineItems. Format dates strictly as YYYY-MM-DD. Pay special attention to printed currency symbols (e.g. ¥, €, £, CHF, ₩, ฿, S$, CA$, A$, ₹, HK$, NT$, kr, $) and any printed merchant city, country, postal code, phone prefix, or VAT/tax label to determine the exact ISO 4217 currency abroad.',
         generation_config: {
           thinking_level: 'low',
         },
@@ -106,7 +110,7 @@ async function createApp() {
           {
             type: 'text',
             text:
-              'Extract the merchant name, final total paid amount, 3-letter ISO currency code, receipt date (YYYY-MM-DD), best matching category (lodging, meals, transit, or other), itemized lineItems (each with label and amount, excluding subtotal/tax/tip/grand total), taxAmount, and tipAmount from this receipt image. Return empty string, empty array, or 0 if a field is unreadable.',
+              `Extract the merchant name, final total paid amount, printed currencySymbol (exact symbol or prefix such as ¥, €, £, $, CA$, S$, ฿, ₩, CHF, ₹, kr), 3-letter ISO 4217 currency code (any global currency, e.g. USD, EUR, GBP, JPY, CAD, AUD, CHF, KRW, THB, SGD, MXN, CNY, INR, HKD, TWD), detectedLocation (city, country, 2-letter countryCode, short printed address if visible), receipt date (YYYY-MM-DD), best matching category (lodging, meals, transit, or other), itemized lineItems (each with label and amount, excluding subtotal/tax/tip/grand total), taxAmount, and tipAmount from this receipt image.${geoPromptHint} Return empty string, empty array, or 0 if a field is unreadable.`,
           },
         ],
         response_format: {
@@ -125,10 +129,38 @@ async function createApp() {
                 description:
                   'Final total amount paid as a positive decimal number without currency symbols, or 0 if unreadable.',
               },
+              currencySymbol: {
+                type: 'string',
+                description:
+                  'Exact printed currency symbol or short prefix on the receipt (e.g. "¥", "￥", "€", "£", "CHF", "฿", "₩", "S$", "CA$", "A$", "₹", "kr", "$"), or empty string if none is visible.',
+              },
               currency: {
                 type: 'string',
                 description:
-                  '3-letter ISO 4217 currency code such as USD, JPY, EUR, GBP, CAD, or AUD, or empty string if unclear.',
+                  '3-letter ISO 4217 currency code (any world currency such as USD, JPY, EUR, GBP, CAD, AUD, CHF, KRW, THB, SGD, MXN, CNY, INR, HKD, TWD, SEK, NOK, DKK), inferred from printed symbol/code/location, or empty string if unclear.',
+              },
+              detectedLocation: {
+                type: 'object',
+                description:
+                  'Merchant location visibly printed on the receipt (address, city, country, postal code/tax ID hints). Return empty strings if not printed.',
+                properties: {
+                  city: {
+                    type: 'string',
+                    description: 'City or district printed on the receipt, e.g. "Kyoto", "Paris", "Bangkok".',
+                  },
+                  country: {
+                    type: 'string',
+                    description: 'Country name inferred from printed address/language/VAT, e.g. "Japan", "France", "Thailand".',
+                  },
+                  countryCode: {
+                    type: 'string',
+                    description: '2-letter ISO 3166-1 alpha-2 country code, e.g. "JP", "FR", "TH", "CH", "KR", "US".',
+                  },
+                  address: {
+                    type: 'string',
+                    description: 'Short printed street address or neighborhood line, or empty string if omitted.',
+                  },
+                },
               },
               date: {
                 type: 'string',

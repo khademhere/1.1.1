@@ -1,14 +1,50 @@
-import { Camera, CheckCircle2, Loader2, RefreshCw, Upload, X } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Camera,
+  CheckCircle2,
+  Coins,
+  Loader2,
+  LocateFixed,
+  MapPin,
+  RefreshCw,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CurrencyCode } from '../types/trip';
 import { formatMinorUnits, parseAmountToMinorUnits } from '../utils/currency';
+import {
+  fetchWorldExchangeRate,
+  formatExchangeRate,
+  parseExchangeRate,
+  type WorldExchangeRateQuote,
+} from '../utils/exchangeRate';
+import {
+  convertRawAmountByRate,
+  extractJpegExifGps,
+  formatCoordinatesShort,
+  formatWorldAmount,
+  inferCountryFromCoordinates,
+  resolveReceiptCurrencyAndLocation,
+  type GeoCoordinates,
+  type ResolvedCurrencyLocation,
+} from '../utils/receiptGeo';
 import type { ScannedReceiptData } from '../utils/receiptScan';
 
 interface ReceiptScannerPanelProps {
   isModalOpen: boolean;
   autoStartCamera?: boolean;
   fallbackCurrency: CurrencyCode;
-  onExtracted: (data: ScannedReceiptData) => void;
+  tripCurrency: CurrencyCode;
+  onExtracted: (
+    data: ScannedReceiptData,
+    resolved: ResolvedCurrencyLocation,
+  ) => void;
+  onApplyWorldConversion?: (payload: {
+    sourceCurrencyCode: string;
+    rate: number;
+    extracted: ScannedReceiptData;
+  }) => void;
   onPhotoCaptured?: (dataUrl: string) => void;
 }
 
@@ -40,9 +76,20 @@ async function encodeImageElementToJpeg(
   return { dataUrl, base64, mimeType: 'image/jpeg' };
 }
 
-function readFileAsImageData(
-  file: File,
-): Promise<{ dataUrl: string; base64: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }> {
+async function readFileAsImageData(file: File): Promise<{
+  dataUrl: string;
+  base64: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  exifGps: GeoCoordinates | null;
+}> {
+  let exifGps: GeoCoordinates | null = null;
+  try {
+    const rawBuffer = await file.arrayBuffer();
+    exifGps = extractJpegExifGps(rawBuffer);
+  } catch {
+    exifGps = null;
+  }
+
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
@@ -54,7 +101,7 @@ function readFileAsImageData(
           img.naturalHeight || img.height,
         );
         URL.revokeObjectURL(objectUrl);
-        resolve(encoded);
+        resolve({ ...encoded, exifGps });
       } catch (err) {
         URL.revokeObjectURL(objectUrl);
         reject(err);
@@ -68,15 +115,23 @@ function readFileAsImageData(
           reject(new Error('Could not read selected image file.'));
           return;
         }
-        const match = reader.result.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/i);
+        const match = reader.result.match(
+          /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/i,
+        );
         if (!match) {
-          reject(new Error('Please select a JPEG, PNG, or WebP receipt image.'));
+          reject(
+            new Error('Please select a JPEG, PNG, or WebP receipt image.'),
+          );
           return;
         }
         resolve({
           dataUrl: reader.result,
           base64: match[2],
-          mimeType: match[1].toLowerCase() as 'image/jpeg' | 'image/png' | 'image/webp',
+          mimeType: match[1].toLowerCase() as
+            | 'image/jpeg'
+            | 'image/png'
+            | 'image/webp',
+          exifGps,
         });
       };
       reader.onerror = () => reject(new Error('Failed to read image file.'));
@@ -90,13 +145,16 @@ export function ReceiptScannerPanel({
   isModalOpen,
   autoStartCamera = false,
   fallbackCurrency,
+  tripCurrency,
   onExtracted,
+  onApplyWorldConversion,
   onPhotoCaptured,
 }: ReceiptScannerPanelProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const worldRateAbortRef = useRef<AbortController | null>(null);
 
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraStarting, setCameraStarting] = useState(false);
@@ -105,6 +163,23 @@ export function ReceiptScannerPanel({
   const [scanning, setScanning] = useState(false);
   const [extractedSummary, setExtractedSummary] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+
+  const [deviceGps, setDeviceGps] = useState<GeoCoordinates | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  const [lastExtracted, setLastExtracted] = useState<ScannedReceiptData | null>(
+    null,
+  );
+  const [resolvedMeta, setResolvedMeta] =
+    useState<ResolvedCurrencyLocation | null>(null);
+
+  const [worldRateQuote, setWorldRateQuote] =
+    useState<WorldExchangeRateQuote | null>(null);
+  const [worldRateInput, setWorldRateInput] = useState('');
+  const [worldRateLoading, setWorldRateLoading] = useState(false);
+  const [worldRateError, setWorldRateError] = useState<string | null>(null);
+  const [worldConversionApplied, setWorldConversionApplied] = useState(false);
 
   const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
@@ -127,15 +202,27 @@ export function ReceiptScannerPanel({
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
+    if (worldRateAbortRef.current) {
+      worldRateAbortRef.current.abort();
+      worldRateAbortRef.current = null;
+    }
     setPreviewDataUrl(null);
     setScanning(false);
     setExtractedSummary(null);
     setScanError(null);
+    setLastExtracted(null);
+    setResolvedMeta(null);
+    setWorldRateQuote(null);
+    setWorldRateInput('');
+    setWorldRateLoading(false);
+    setWorldRateError(null);
+    setWorldConversionApplied(false);
   }, [stopCameraStream]);
 
   useEffect(() => {
     if (!isModalOpen) {
       resetScanner();
+      setLocationError(null);
     }
   }, [isModalOpen, resetScanner]);
 
@@ -150,6 +237,9 @@ export function ReceiptScannerPanel({
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
+      if (worldRateAbortRef.current) {
+        worldRateAbortRef.current.abort();
+      }
     };
   }, []);
 
@@ -160,10 +250,78 @@ export function ReceiptScannerPanel({
     }
   }, [cameraOpen]);
 
+  const requestDeviceLocation = useCallback(() => {
+    setLocationError(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationError('Location services are unavailable in this browser.');
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords: GeoCoordinates = {
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+          source: 'device',
+        };
+        setDeviceGps(coords);
+        setLocating(false);
+      },
+      (err) => {
+        setLocating(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationError('Location permission denied. Currency will still be detected from receipt text.');
+        } else {
+          setLocationError('Could not read device location. Try again or scan the receipt directly.');
+        }
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
+    );
+  }, []);
+
+  const loadWorldExchangeRate = useCallback(
+    (sourceCode: string) => {
+      if (worldRateAbortRef.current) {
+        worldRateAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      worldRateAbortRef.current = controller;
+
+      setWorldRateLoading(true);
+      setWorldRateError(null);
+      setWorldRateQuote(null);
+      setWorldRateInput('');
+      setWorldConversionApplied(false);
+
+      fetchWorldExchangeRate(sourceCode, tripCurrency, {
+        signal: controller.signal,
+      })
+        .then((quote) => {
+          setWorldRateQuote(quote);
+          setWorldRateInput(formatExchangeRate(quote.rate));
+          setWorldRateLoading(false);
+        })
+        .catch((err: unknown) => {
+          if (err instanceof Error && err.name === 'AbortError') return;
+          setWorldRateLoading(false);
+          setWorldRateError(
+            err instanceof Error
+              ? err.message
+              : `Could not fetch ${sourceCode} → ${tripCurrency} rate.`,
+          );
+        });
+    },
+    [tripCurrency],
+  );
+
   const startCamera = useCallback(async () => {
     setScanError(null);
     setExtractedSummary(null);
     setPreviewDataUrl(null);
+    setResolvedMeta(null);
+    setLastExtracted(null);
+    setWorldConversionApplied(false);
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setScanError(
@@ -217,18 +375,30 @@ export function ReceiptScannerPanel({
   }, [isModalOpen, autoStartCamera, startCamera]);
 
   const analyzeImage = useCallback(
-    async (payload: { dataUrl: string; base64: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }) => {
+    async (payload: {
+      dataUrl: string;
+      base64: string;
+      mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+      geoHint?: GeoCoordinates | null;
+    }) => {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
+      const effectiveGeoHint = payload.geoHint ?? deviceGps ?? null;
+
       setPreviewDataUrl(payload.dataUrl);
       onPhotoCaptured?.(payload.dataUrl);
       setScanning(true);
       setScanError(null);
       setExtractedSummary(null);
+      setResolvedMeta(null);
+      setLastExtracted(null);
+      setWorldRateQuote(null);
+      setWorldRateError(null);
+      setWorldConversionApplied(false);
 
       try {
         const res = await fetch('/api/scan-receipt', {
@@ -238,6 +408,7 @@ export function ReceiptScannerPanel({
           body: JSON.stringify({
             imageBase64: payload.base64,
             mimeType: payload.mimeType,
+            ...(effectiveGeoHint ? { geoHint: effectiveGeoHint } : {}),
           }),
         });
 
@@ -252,16 +423,52 @@ export function ReceiptScannerPanel({
         }
 
         const extracted = data.receipt;
-        onExtracted(extracted);
+        const resolved = resolveReceiptCurrencyAndLocation({
+          extractedCurrencyCode:
+            extracted.detectedCurrencyCode ?? extracted.currency,
+          currencySymbol: extracted.currencySymbol,
+          detectedLocation: extracted.detectedLocation,
+          geoHint: effectiveGeoHint,
+          fallbackCurrency,
+        });
+
+        setLastExtracted(extracted);
+        setResolvedMeta(resolved);
+
+        onExtracted(
+          {
+            ...extracted,
+            currency: resolved.ledgerCurrency ?? extracted.currency,
+          },
+          resolved,
+        );
+
+        if (
+          !resolved.isSupportedLedgerCurrency &&
+          resolved.currencyCode !== tripCurrency &&
+          extracted.totalAmount !== null
+        ) {
+          loadWorldExchangeRate(resolved.currencyCode);
+        }
 
         const parts: string[] = [];
-        const cur = extracted.currency ?? fallbackCurrency;
         if (extracted.merchant) parts.push(extracted.merchant);
         if (extracted.totalAmount !== null) {
-          const minor = parseAmountToMinorUnits(String(extracted.totalAmount), cur);
-          parts.push(
-            minor !== null ? formatMinorUnits(minor, cur) : `${extracted.totalAmount}`,
-          );
+          if (resolved.ledgerCurrency) {
+            const minor = parseAmountToMinorUnits(
+              String(extracted.totalAmount),
+              resolved.ledgerCurrency,
+            );
+            parts.push(
+              minor !== null
+                ? formatMinorUnits(minor, resolved.ledgerCurrency)
+                : `${extracted.totalAmount}`,
+            );
+          } else {
+            parts.push(
+              formatWorldAmount(extracted.totalAmount, resolved.currencyCode),
+            );
+          }
         }
         if (extracted.lineItems && extracted.lineItems.length > 0) {
           parts.push(
@@ -269,16 +476,14 @@ export function ReceiptScannerPanel({
           );
         }
         if (extracted.taxAmount && extracted.taxAmount > 0) {
-          const taxMinor = parseAmountToMinorUnits(String(extracted.taxAmount), cur);
-          if (taxMinor !== null) {
-            parts.push(`Tax ${formatMinorUnits(taxMinor, cur)}`);
-          }
+          parts.push(
+            `Tax ${formatWorldAmount(extracted.taxAmount, resolved.currencyCode)}`,
+          );
         }
         if (extracted.tipAmount && extracted.tipAmount > 0) {
-          const tipMinor = parseAmountToMinorUnits(String(extracted.tipAmount), cur);
-          if (tipMinor !== null) {
-            parts.push(`Tip ${formatMinorUnits(tipMinor, cur)}`);
-          }
+          parts.push(
+            `Tip ${formatWorldAmount(extracted.tipAmount, resolved.currencyCode)}`,
+          );
         }
         if (extracted.date) parts.push(extracted.date);
 
@@ -301,7 +506,14 @@ export function ReceiptScannerPanel({
         setScanning(false);
       }
     },
-    [fallbackCurrency, onExtracted],
+    [
+      deviceGps,
+      fallbackCurrency,
+      loadWorldExchangeRate,
+      onExtracted,
+      onPhotoCaptured,
+      tripCurrency,
+    ],
   );
 
   const handleCaptureFrame = async () => {
@@ -318,7 +530,7 @@ export function ReceiptScannerPanel({
         video.videoHeight,
       );
       stopCameraStream();
-      await analyzeImage(encoded);
+      await analyzeImage({ ...encoded, geoHint: deviceGps });
     } catch (err: unknown) {
       stopCameraStream();
       setScanError(
@@ -335,13 +547,32 @@ export function ReceiptScannerPanel({
     stopCameraStream();
     try {
       const encoded = await readFileAsImageData(file);
-      await analyzeImage(encoded);
+      await analyzeImage({
+        dataUrl: encoded.dataUrl,
+        base64: encoded.base64,
+        mimeType: encoded.mimeType,
+        geoHint: encoded.exifGps ?? deviceGps,
+      });
     } catch (err: unknown) {
       setScanError(
         err instanceof Error ? err.message : 'Could not read the selected photo.',
       );
     }
   };
+
+  const deviceCountry = deviceGps
+    ? inferCountryFromCoordinates(deviceGps.lat, deviceGps.lng)
+    : null;
+
+  const parsedWorldRate = parseExchangeRate(worldRateInput);
+  const convertedPreviewAmount =
+    lastExtracted?.totalAmount && parsedWorldRate
+      ? convertRawAmountByRate(
+          lastExtracted.totalAmount,
+          parsedWorldRate,
+          tripCurrency,
+        )
+      : null;
 
   return (
     <div
@@ -359,35 +590,91 @@ export function ReceiptScannerPanel({
       />
 
       {!cameraOpen && !previewDataUrl && (
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-slate-800">
-              Scan receipt with camera
-            </p>
-            <p className="text-xs text-slate-500">
-              Capture or upload a receipt to auto-fill line items, tax, tip, merchant, and date.
-            </p>
+        <div className="space-y-2">
+          <div className="flex flex-col gap-2.5">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-800">
+                Scan receipt with camera
+              </p>
+              <p className="text-xs text-slate-500">
+                Auto-detects currency symbols, photo GPS, line items, tax, tip, and date.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={requestDeviceLocation}
+                disabled={locating}
+                data-testid="scanner-detect-location"
+                title="Use device location to disambiguate currency symbols like $ or ¥"
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  deviceGps
+                    ? 'border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {locating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700" aria-hidden="true" />
+                ) : (
+                  <LocateFixed
+                    className={`h-3.5 w-3.5 ${deviceGps ? 'text-blue-700' : 'text-slate-500'}`}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{locating ? 'Locating...' : deviceGps ? 'Location On' : 'Use Location'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void startCamera()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <Camera className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                <span>Use Camera</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <Upload className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                <span>Upload Photo</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void startCamera()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          {deviceGps && (
+            <div
+              data-testid="scanner-device-location-bar"
+              className="flex items-center justify-between gap-2 rounded-md border border-blue-200/80 bg-blue-50/70 px-2.5 py-1.5 text-xs text-blue-900"
             >
-              <Camera className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-              <span>Use Camera</span>
-            </button>
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-700" aria-hidden="true" />
+                <span className="truncate font-medium">
+                  {deviceCountry
+                    ? `${deviceCountry.name} (${deviceCountry.currency})`
+                    : formatCoordinatesShort(deviceGps.lat, deviceGps.lng)}
+                </span>
+                <span className="text-blue-700/80 shrink-0 tabular-nums hidden sm:inline">
+                  · {formatCoordinatesShort(deviceGps.lat, deviceGps.lng)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setDeviceGps(null)}
+                aria-label="Clear device location"
+                className="inline-flex h-5 w-5 items-center justify-center rounded text-blue-700 hover:bg-blue-100 hover:text-blue-900 shrink-0"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Upload className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              <span>Upload Photo</span>
-            </button>
-          </div>
+          {locationError && (
+            <p className="text-xs text-amber-700">{locationError}</p>
+          )}
         </div>
       )}
 
@@ -413,7 +700,7 @@ export function ReceiptScannerPanel({
 
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-slate-500">
-              Center the receipt total and date in frame.
+              Center the receipt total, currency symbol, and date in frame.
             </p>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -438,59 +725,179 @@ export function ReceiptScannerPanel({
       )}
 
       {previewDataUrl && !cameraOpen && (
-        <div className="flex items-start gap-3">
-          <img
-            src={previewDataUrl}
-            alt="Captured receipt preview"
-            className="h-16 w-16 shrink-0 rounded-md border border-slate-200 bg-white object-cover"
-          />
-          <div className="min-w-0 flex-1 space-y-1.5">
-            {scanning ? (
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700" aria-hidden="true" />
-                <span>Analyzing receipt with Gemini vision...</span>
-              </div>
-            ) : extractedSummary ? (
-              <div className="flex items-start gap-1.5 text-xs font-medium text-emerald-700">
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span data-testid="receipt-scan-summary" className="break-words">
-                  {extractedSummary}
-                </span>
-              </div>
-            ) : (
-              <p className="text-xs font-medium text-slate-700">Receipt photo captured</p>
-            )}
+        <div className="space-y-2.5">
+          <div className="flex items-start gap-3">
+            <img
+              src={previewDataUrl}
+              alt="Captured receipt preview"
+              className="h-16 w-16 shrink-0 rounded-md border border-slate-200 bg-white object-cover"
+            />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              {scanning ? (
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700" aria-hidden="true" />
+                  <span>Detecting currency, location, and items...</span>
+                </div>
+              ) : extractedSummary ? (
+                <div className="flex items-start gap-1.5 text-xs font-medium text-emerald-700">
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span data-testid="receipt-scan-summary" className="break-words">
+                    {extractedSummary}
+                  </span>
+                </div>
+              ) : (
+                <p className="text-xs font-medium text-slate-700">
+                  Receipt photo captured
+                </p>
+              )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void startCamera()}
-                disabled={scanning}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              >
-                <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                <span>Retake</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={scanning}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              >
-                <Upload className="h-3 w-3" aria-hidden="true" />
-                <span>Upload Another</span>
-              </button>
-              <button
-                type="button"
-                onClick={resetScanner}
-                aria-label="Clear scanned receipt"
-                className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-slate-500 hover:text-slate-800 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              >
-                <X className="h-3 w-3" aria-hidden="true" />
-                <span>Clear</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void startCamera()}
+                  disabled={scanning}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  <span>Retake</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={scanning}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <Upload className="h-3 w-3" aria-hidden="true" />
+                  <span>Upload Another</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={resetScanner}
+                  aria-label="Clear scanned receipt"
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-slate-500 hover:text-slate-800 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                  <span>Clear</span>
+                </button>
+              </div>
             </div>
           </div>
+
+          {/* Detected Currency Symbol & Geo-Location Readout */}
+          {resolvedMeta && !scanning && (
+            <div
+              data-testid="receipt-detected-geo-card"
+              className="rounded-md border border-slate-200 bg-white px-2.5 py-2 space-y-1.5 text-xs"
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
+                  <Coins className="h-3.5 w-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                  <span data-testid="detected-currency-label" className="tabular-nums">
+                    {resolvedMeta.currencySymbol} {resolvedMeta.currencyCode}
+                  </span>
+                  {resolvedMeta.printedSymbol &&
+                    resolvedMeta.printedSymbol !== resolvedMeta.currencyCode && (
+                      <span className="text-slate-500">
+                        (symbol “{resolvedMeta.printedSymbol}”)
+                      </span>
+                    )}
+                </span>
+
+                {resolvedMeta.locationLabel && (
+                  <span className="inline-flex items-center gap-1 text-slate-600">
+                    <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                    <span data-testid="detected-location-label">
+                      {resolvedMeta.locationLabel}
+                    </span>
+                    {resolvedMeta.locationSource && (
+                      <span className="text-slate-400">
+                        (
+                        {resolvedMeta.locationSource === 'receipt'
+                          ? 'on receipt'
+                          : resolvedMeta.locationSource === 'exif'
+                            ? 'photo GPS'
+                            : 'device GPS'}
+                        )
+                      </span>
+                    )}
+                  </span>
+                )}
+              </div>
+
+              <p className="text-slate-500">{resolvedMeta.note}</p>
+
+              {/* Non-ledger world currency instant FX conversion helper */}
+              {!resolvedMeta.isSupportedLedgerCurrency &&
+                resolvedMeta.currencyCode !== tripCurrency &&
+                lastExtracted?.totalAmount !== null &&
+                onApplyWorldConversion && (
+                  <div
+                    data-testid="world-currency-conversion-bar"
+                    className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50/60 px-2.5 py-2"
+                  >
+                    {worldConversionApplied ? (
+                      <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          Converted from {resolvedMeta.currencyCode} into {tripCurrency}.
+                        </span>
+                      </span>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center gap-1.5 text-slate-700">
+                          <ArrowRightLeft className="h-3.5 w-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                          <span className="tabular-nums">
+                            1 {resolvedMeta.currencyCode} =
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={worldRateInput}
+                            onChange={(e) => setWorldRateInput(e.target.value)}
+                            aria-label={`Exchange rate from ${resolvedMeta.currencyCode} to ${tripCurrency}`}
+                            placeholder="0.0000"
+                            className="w-20 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                          />
+                          <span className="font-medium">{tripCurrency}</span>
+                          {worldRateLoading && (
+                            <Loader2 className="h-3 w-3 animate-spin text-blue-700" aria-hidden="true" />
+                          )}
+                          {worldRateQuote && (
+                            <span className="text-slate-500">({worldRateQuote.date})</span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid="apply-world-currency-conversion"
+                          disabled={!parsedWorldRate}
+                          onClick={() => {
+                            if (!parsedWorldRate || !lastExtracted) return;
+                            onApplyWorldConversion({
+                              sourceCurrencyCode: resolvedMeta.currencyCode,
+                              rate: parsedWorldRate,
+                              extracted: lastExtracted,
+                            });
+                            setWorldConversionApplied(true);
+                          }}
+                          className="rounded-md bg-blue-700 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        >
+                          {convertedPreviewAmount !== null
+                            ? `Convert & Apply (${formatWorldAmount(convertedPreviewAmount, tripCurrency)})`
+                            : `Convert to ${tripCurrency}`}
+                        </button>
+                      </>
+                    )}
+
+                    {worldRateError && !worldConversionApplied && (
+                      <p className="w-full text-amber-700">
+                        {worldRateError} Enter a rate manually above.
+                      </p>
+                    )}
+                  </div>
+                )}
+            </div>
+          )}
         </div>
       )}
 

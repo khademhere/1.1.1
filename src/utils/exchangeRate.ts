@@ -165,6 +165,63 @@ export async function fetchSuggestedExchangeRate(
   };
 }
 
+export interface WorldExchangeRateQuote {
+  from: string;
+  to: CurrencyCode;
+  rate: number;
+  date: string;
+  source: string;
+}
+
+export async function fetchWorldExchangeRate(
+  fromCurrencyCode: string,
+  toCurrency: CurrencyCode,
+  options?: {
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+  },
+): Promise<WorldExchangeRateQuote> {
+  const from = fromCurrencyCode.trim().toUpperCase();
+  if (from === toCurrency) {
+    return {
+      from,
+      to: toCurrency,
+      rate: 1,
+      date: new Date().toISOString().slice(0, 10),
+      source: 'Parity',
+    };
+  }
+
+  const doFetch = options?.fetchImpl ?? fetch;
+  const url = `https://api.frankfurter.dev/v1/latest?base=${encodeURIComponent(from)}&symbols=${encodeURIComponent(toCurrency)}`;
+
+  const response = await doFetch(url, {
+    method: 'GET',
+    signal: options?.signal,
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Exchange rate unavailable for ${from} → ${toCurrency} (HTTP ${response.status}).`);
+  }
+
+  const data = (await response.json()) as FrankfurterResponse;
+  const rate = data?.rates?.[toCurrency];
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
+    throw new Error(`No live exchange rate available for ${from} → ${toCurrency}.`);
+  }
+
+  return {
+    from,
+    to: toCurrency,
+    rate,
+    date: typeof data.date === 'string' ? data.date : new Date().toISOString().slice(0, 10),
+    source: 'Frankfurter (ECB)',
+  };
+}
+
 export async function fetchLiveRatesTable(
   baseCurrency: string,
   targetCurrencies: string[],
