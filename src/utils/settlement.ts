@@ -1,5 +1,6 @@
 import type {
   CategorySummary,
+  CurrencyCode,
   Expense,
   ExpenseCategory,
   Friend,
@@ -118,7 +119,132 @@ export function computeExpenseShares(
 }
 
 /**
+ * Resolves the exact positive minor-unit amounts paid per traveler for an expense.
+ * Falls back cleanly to single-payer `{ [expense.paidById]: expense.amountMinor }`
+ * when `paidBySharesMinor` is absent or does not sum to `amountMinor`.
+ */
+export function getExpensePayerSharesMinor(
+  expense: Pick<Expense, 'paidById' | 'paidBySharesMinor' | 'amountMinor'>,
+): Record<string, number> {
+  if (
+    expense.paidBySharesMinor &&
+    typeof expense.paidBySharesMinor === 'object' &&
+    !Array.isArray(expense.paidBySharesMinor)
+  ) {
+    const cleaned: Record<string, number> = {};
+    let sum = 0;
+    for (const [id, rawVal] of Object.entries(expense.paidBySharesMinor)) {
+      if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
+      const val = Math.round(rawVal);
+      if (val > 0) {
+        cleaned[id] = val;
+        sum += val;
+      }
+    }
+    if (sum === expense.amountMinor && Object.keys(cleaned).length > 0) {
+      return cleaned;
+    }
+  }
+
+  return { [expense.paidById]: expense.amountMinor };
+}
+
+export function isMultiPayerExpense(
+  expense: Pick<Expense, 'paidById' | 'paidBySharesMinor' | 'amountMinor'>,
+): boolean {
+  return Object.keys(getExpensePayerSharesMinor(expense)).length >= 2;
+}
+
+export function getPrimaryPayerId(
+  payerShares: Record<string, number>,
+  fallbackId: string,
+): string {
+  let bestId = fallbackId;
+  let bestAmount = -1;
+  for (const [id, amount] of Object.entries(payerShares)) {
+    if (amount > bestAmount) {
+      bestAmount = amount;
+      bestId = id;
+    }
+  }
+  return bestId;
+}
+
+/**
+ * Normalizes a multi-payer share map for persistence.
+ * Returns undefined if there are fewer than 2 positive payers or if sum mismatches expectedTotalMinor.
+ */
+export function normalizePaidBySharesMinor(
+  rawShares: Record<string, number> | undefined,
+  expectedTotalMinor: number,
+): Record<string, number> | undefined {
+  if (!rawShares || expectedTotalMinor <= 0) return undefined;
+  const cleaned: Record<string, number> = {};
+  let sum = 0;
+  for (const [id, rawVal] of Object.entries(rawShares)) {
+    if (!id || typeof rawVal !== 'number' || !Number.isFinite(rawVal)) continue;
+    const val = Math.round(rawVal);
+    if (val > 0) {
+      cleaned[id] = val;
+      sum += val;
+    }
+  }
+  if (sum !== expectedTotalMinor || Object.keys(cleaned).length < 2) {
+    return undefined;
+  }
+  return cleaned;
+}
+
+export function distributeEvenPayerShares(
+  amountMinor: number,
+  payerIds: string[],
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  if (payerIds.length === 0 || amountMinor <= 0) return result;
+  const base = Math.floor(amountMinor / payerIds.length);
+  const remainder = amountMinor % payerIds.length;
+  payerIds.forEach((id, idx) => {
+    result[id] = base + (idx < remainder ? 1 : 0);
+  });
+  return result;
+}
+
+export function formatExpensePayersLabel(
+  expense: Pick<Expense, 'paidById' | 'paidBySharesMinor' | 'amountMinor'>,
+  friendMap: Map<string, string>,
+  myFriendId?: string | null,
+  currency?: CurrencyCode,
+): string {
+  const payerShares = getExpensePayerSharesMinor(expense);
+  const entries = Object.entries(payerShares).sort((a, b) => b[1] - a[1]);
+
+  if (entries.length <= 1) {
+    const id = entries[0]?.[0] ?? expense.paidById;
+    const name = friendMap.get(id) ?? 'Unknown';
+    return `${name}${id === myFriendId ? ' (You)' : ''}`;
+  }
+
+  if (entries.length === 2) {
+    return entries
+      .map(([id, amt]) => {
+        const name = friendMap.get(id) ?? 'Unknown';
+        const suffix = id === myFriendId ? ' (You)' : '';
+        return currency
+          ? `${name}${suffix} (${formatMinorUnits(amt, currency)})`
+          : `${name}${suffix}`;
+      })
+      .join(' & ');
+  }
+
+  const [leadId] = entries[0];
+  const leadName = friendMap.get(leadId) ?? 'Unknown';
+  const suffix = leadId === myFriendId ? ' (You)' : '';
+  return `${leadName}${suffix} +${entries.length - 1} others`;
+}
+
+/**
  * Computes live per-person balances across all trip expenses and recorded settlements.
+ * Supports both single-payer and multi-payer (`paidBySharesMinor`) expenses.
  * Net balance = (Trip Paid + Settlements Paid) - (Trip Fair Share + Settlements Received).
  * Sum of netMinor across all friends is always exactly 0.
  */
@@ -143,18 +269,28 @@ export function computePersonBalances(
   }
 
   for (const expense of expenses) {
-    const payer = map.get(expense.paidById);
+    const payerShares = getExpensePayerSharesMinor(expense);
+    const payerEntries = Object.entries(payerShares);
+    const payerTotal = payerEntries.reduce((acc, [, amt]) => acc + amt, 0);
+    const allPayersExist = payerEntries.every(([id]) => map.has(id));
     const shares = computeExpenseShares(expense, friendOrderIds);
     const shareTotal = Object.values(shares).reduce((acc, v) => acc + v, 0);
 
-    // Guard against orphaned expenses whose payer or all participants are missing
-    if (!payer || shareTotal !== expense.amountMinor) {
+    // Guard against orphaned expenses whose payers or participants are missing/unbalanced
+    if (
+      !allPayersExist ||
+      payerTotal !== expense.amountMinor ||
+      shareTotal !== expense.amountMinor
+    ) {
       continue;
     }
 
     if (expense.isSettlement) {
-      payer.settledOutMinor += expense.amountMinor;
-      payer.netMinor += expense.amountMinor;
+      for (const [payerId, paidMinor] of payerEntries) {
+        const payer = map.get(payerId)!;
+        payer.settledOutMinor += paidMinor;
+        payer.netMinor += paidMinor;
+      }
 
       for (const [participantId, shareMinor] of Object.entries(shares)) {
         const participant = map.get(participantId);
@@ -164,10 +300,14 @@ export function computePersonBalances(
         }
       }
     } else {
-      payer.paidTripMinor += expense.amountMinor;
-      payer.netMinor += expense.amountMinor;
+      const involvedSet = new Set<string>();
+      for (const [payerId, paidMinor] of payerEntries) {
+        const payer = map.get(payerId)!;
+        payer.paidTripMinor += paidMinor;
+        payer.netMinor += paidMinor;
+        involvedSet.add(payerId);
+      }
 
-      const involvedSet = new Set<string>([expense.paidById]);
       for (const [participantId, shareMinor] of Object.entries(shares)) {
         const participant = map.get(participantId);
         if (participant) {
@@ -349,7 +489,9 @@ export function filterTripExpenses(
     }
     if (!query) return true;
 
-    const payerName = (friendMap.get(exp.paidById) ?? '').toLowerCase();
+    const payerMatch = Object.keys(getExpensePayerSharesMinor(exp)).some((id) =>
+      (friendMap.get(id) ?? '').toLowerCase().includes(query),
+    );
     const catLabel = CATEGORY_LABELS[exp.category].toLowerCase();
     const participantMatch = exp.participantIds.some((id) =>
       (friendMap.get(id) ?? '').toLowerCase().includes(query),
@@ -376,7 +518,7 @@ export function filterTripExpenses(
 
     return (
       exp.description.toLowerCase().includes(query) ||
-      payerName.includes(query) ||
+      payerMatch ||
       catLabel.includes(query) ||
       recurrenceText.includes(query) ||
       participantMatch ||

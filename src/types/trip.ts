@@ -23,9 +23,14 @@ export interface CurrencyConfig {
   decimals: 0 | 2;
 }
 
+export type PaymentHandleProvider = 'venmo' | 'paypal' | 'cashapp' | 'zelle' | 'upi';
+
+export type FriendPaymentHandles = Partial<Record<PaymentHandleProvider, string>>;
+
 export interface Friend {
   id: string;
   name: string;
+  paymentHandles?: FriendPaymentHandles;
 }
 
 export type RecurrenceFrequency = 'weekly' | 'monthly';
@@ -44,6 +49,7 @@ export interface Expense {
   amountMinor: number; // Integer minor units (cents for USD/EUR/GBP/CAD/AUD, yen for JPY)
   category: ExpenseCategory;
   paidById: string;
+  paidBySharesMinor?: Record<string, number>; // Optional multi-payer map: friendId -> minor units paid
   participantIds: string[];
   splitMode: SplitMode;
   customSharesMinor?: Record<string, number>;
@@ -77,6 +83,7 @@ export interface RecurringExpense {
   category: ExpenseCategory;
   frequency: RecurrenceFrequency;
   paidById: string;
+  paidBySharesMinor?: Record<string, number>;
   participantIds: string[];
   splitMode: SplitMode;
   customSharesMinor?: Record<string, number>;

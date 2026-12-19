@@ -11,12 +11,20 @@ export type AllowedReceiptMimeType = (typeof ALLOWED_RECEIPT_MIME_TYPES)[number]
 
 export const MAX_RECEIPT_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
 
+export interface ScannedReceiptLineItem {
+  label: string;
+  amount: number;
+}
+
 export interface ScannedReceiptData {
   merchant: string | null;
   totalAmount: number | null;
   currency: CurrencyCode | null;
   date: string | null;
   category: ExpenseCategory | null;
+  lineItems?: ScannedReceiptLineItem[];
+  taxAmount?: number | null;
+  tipAmount?: number | null;
 }
 
 export type ScanRequestValidationResult =
@@ -187,17 +195,51 @@ export function parseScannedReceiptJson(rawText: string): ScannedReceiptData | n
 
   const category = normalizeExpenseCategory(obj.category);
 
-  if (!merchant && totalAmount === null && !date) {
+  const rawTax = parsePositiveAmount(obj.taxAmount);
+  const rawTip = parsePositiveAmount(obj.tipAmount);
+
+  const lineItems: ScannedReceiptLineItem[] = [];
+  if (Array.isArray(obj.lineItems)) {
+    for (const rawItem of obj.lineItems) {
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+        continue;
+      }
+      const itemObj = rawItem as Record<string, unknown>;
+      const rawLabel =
+        typeof itemObj.label === 'string'
+          ? itemObj.label.replace(/\s+/g, ' ').trim().slice(0, 64)
+          : '';
+      const itemAmount = parsePositiveAmount(itemObj.amount);
+      if (rawLabel.length > 0 && itemAmount !== null) {
+        lineItems.push({ label: rawLabel, amount: itemAmount });
+      }
+      if (lineItems.length >= 40) break;
+    }
+  }
+
+  if (!merchant && totalAmount === null && !date && lineItems.length === 0) {
     return null;
   }
 
-  return {
+  const result: ScannedReceiptData = {
     merchant,
     totalAmount,
     currency,
     date,
     category,
   };
+
+  if (lineItems.length > 0) {
+    result.lineItems = lineItems;
+  }
+  if (rawTax !== null) {
+    result.taxAmount = rawTax;
+  }
+  if (rawTip !== null) {
+    result.tipAmount = rawTip;
+  }
+
+  return result;
 }
 
 export function formatExtractedAmountInput(

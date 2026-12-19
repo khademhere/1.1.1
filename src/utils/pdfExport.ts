@@ -15,7 +15,11 @@ import {
   formatTripDateRange,
   isValidTripDate,
 } from './recurring';
-import { CATEGORY_LABELS, computeTripSpendMinor } from './settlement';
+import {
+  CATEGORY_LABELS,
+  computeTripSpendMinor,
+  formatExpensePayersLabel,
+} from './settlement';
 
 export interface PdfReportModel {
   filename: string;
@@ -141,7 +145,7 @@ export function buildPdfReportModel(
   ]);
 
   const receiptRows = tripExpenses.map((exp) => {
-    const payer = sanitizePdfText(friendMap.get(exp.paidById) ?? 'Unknown');
+    const payer = sanitizePdfText(formatExpensePayersLabel(exp, friendMap, null, trip.currency));
     const participants =
       exp.participantIds.length === trip.friends.length && trip.friends.length > 0
         ? `All ${trip.friends.length}`

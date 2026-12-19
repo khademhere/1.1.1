@@ -31,6 +31,7 @@ import {
   CATEGORY_LABELS,
   computeExpenseShares,
   filterTripExpenses,
+  formatExpensePayersLabel,
 } from '../utils/settlement';
 import {
   DEFAULT_TAG_SUGGESTIONS,
@@ -539,7 +540,12 @@ export function ReceiptsSection({
           <ul className="divide-y divide-slate-100" data-testid="receipts-list">
             {filteredExpenses.map((exp) => {
               const Icon = CATEGORY_ICON_MAP[exp.category];
-              const payerName = friendMap.get(exp.paidById) ?? 'Unknown';
+              const payerLabel = formatExpensePayersLabel(
+                exp,
+                friendMap,
+                myFriendId,
+                currency,
+              );
               const commentCount = exp.comments?.length ?? 0;
               const isThreadOpen = Boolean(expandedCommentIds[exp.id]);
               return (
@@ -592,10 +598,7 @@ export function ReceiptsSection({
                             </>
                           )}
                           <span aria-hidden="true">·</span>
-                          <span>
-                            Paid by {payerName}
-                            {exp.paidById === myFriendId ? ' (You)' : ''}
-                          </span>
+                          <span>Paid by {payerLabel}</span>
                           <span aria-hidden="true">·</span>
                           <span>{formatParticipantSummary(exp)}</span>
                           {exp.originalCurrency &&

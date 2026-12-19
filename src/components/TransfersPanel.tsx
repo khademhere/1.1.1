@@ -1,22 +1,30 @@
-import { ArrowRight, Check, CheckCircle2, Copy } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Copy, QrCode } from 'lucide-react';
 import { useState } from 'react';
-import type { CurrencyCode, Transfer } from '../types/trip';
+import type { CurrencyCode, Friend, Transfer } from '../types/trip';
 import { formatMinorUnits } from '../utils/currency';
+import {
+  formatCompactHandlesSummary,
+  hasAnyPaymentHandle,
+} from '../utils/paymentLinks';
 
 interface TransfersPanelProps {
   transfers: Transfer[];
+  friends?: Friend[];
   hasExpenses: boolean;
   currency: CurrencyCode;
   summaryText: string;
   onMarkPaid: (transfer: Transfer) => void;
+  onOpenPayQr?: (transfer: Transfer) => void;
 }
 
 export function TransfersPanel({
   transfers,
+  friends = [],
   hasExpenses,
   currency,
   summaryText,
   onMarkPaid,
+  onOpenPayQr,
 }: TransfersPanelProps) {
   const [copied, setCopied] = useState(false);
 
@@ -85,32 +93,56 @@ export function TransfersPanel({
         </div>
       ) : (
         <ul className="divide-y divide-slate-100" data-testid="transfers-list">
-          {transfers.map((tx) => (
-            <li
-              key={tx.id}
-              className="flex items-center justify-between gap-3 px-5 py-3.5"
-            >
-              <div className="flex min-w-0 items-center gap-2 text-sm">
-                <span className="truncate font-semibold text-slate-900">{tx.fromName}</span>
-                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                <span className="truncate font-semibold text-slate-900">{tx.toName}</span>
-              </div>
+          {transfers.map((tx) => {
+            const recipient = friends.find((f) => f.id === tx.toId);
+            const hasHandles = hasAnyPaymentHandle(recipient);
+            const handleHint = hasHandles ? formatCompactHandlesSummary(recipient) : '';
+            return (
+              <li
+                key={tx.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2 text-sm">
+                    <span className="truncate font-semibold text-slate-900">{tx.fromName}</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                    <span className="truncate font-semibold text-slate-900">{tx.toName}</span>
+                  </div>
+                  {handleHint && (
+                    <p className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                      {handleHint}
+                    </p>
+                  )}
+                </div>
 
-              <div className="flex items-center gap-3 shrink-0">
-                <span className="font-mono text-sm font-semibold text-blue-700 tabular-nums">
-                  {formatMinorUnits(tx.amountMinor, currency)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onMarkPaid(tx)}
-                  aria-label={`Mark paid: ${tx.fromName} to ${tx.toName} ${formatMinorUnits(tx.amountMinor, currency)}`}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                >
-                  Mark Paid
-                </button>
-              </div>
-            </li>
-          ))}
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-sm font-semibold text-blue-700 tabular-nums mr-1">
+                    {formatMinorUnits(tx.amountMinor, currency)}
+                  </span>
+                  {onOpenPayQr && hasHandles && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPayQr(tx)}
+                      data-testid={`pay-qr-${tx.toId}`}
+                      aria-label={`Pay ${tx.toName} ${formatMinorUnits(tx.amountMinor, currency)} with link or QR`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    >
+                      <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Pay / QR</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onMarkPaid(tx)}
+                    aria-label={`Mark paid: ${tx.fromName} to ${tx.toName} ${formatMinorUnits(tx.amountMinor, currency)}`}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    Mark Paid
+                  </button>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

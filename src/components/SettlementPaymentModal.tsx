@@ -3,16 +3,19 @@ import {
   Camera,
   CheckCircle2,
   Download,
+  ExternalLink,
   FileText,
   Loader2,
+  QrCode,
   RefreshCw,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CurrencyCode, Transfer } from '../types/trip';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CurrencyCode, FriendPaymentHandles, Transfer } from '../types/trip';
 import { formatMinorUnits } from '../utils/currency';
+import { buildPaymentLinksForTransfer } from '../utils/paymentLinks';
 import {
   MAX_EXPENSE_PHOTO_EDGE,
   estimateDataUrlBytes,
@@ -54,6 +57,8 @@ interface SettlementPaymentModalProps {
   target: SettlementModalTarget | null;
   tripName: string;
   currency: CurrencyCode;
+  recipientHandles?: FriendPaymentHandles;
+  onOpenPayQr?: () => void;
   onClose: () => void;
   onConfirm: (target: SettlementModalTarget, payload: SettlementConfirmPayload) => void;
 }
@@ -139,6 +144,8 @@ export function SettlementPaymentModal({
   target,
   tripName,
   currency,
+  recipientHandles,
+  onOpenPayQr,
   onClose,
   onConfirm,
 }: SettlementPaymentModalProps) {
@@ -219,6 +226,22 @@ export function SettlementPaymentModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [target, onClose]);
+
+  const paymentLinks = useMemo(
+    () =>
+      target && target.mode === 'create'
+        ? buildPaymentLinksForTransfer({
+            recipient: {
+              name: target.toName,
+              paymentHandles: recipientHandles,
+            },
+            amountMinor: target.amountMinor,
+            currency,
+            note: `${tripName} settlement`,
+          })
+        : [],
+    [target, recipientHandles, currency, tripName],
+  );
 
   if (!target) return null;
 
@@ -412,6 +435,43 @@ export function SettlementPaymentModal({
               {amountFormatted}
             </span>
           </div>
+
+          {paymentLinks.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/40 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="font-medium text-slate-700">Pay {target.toName}:</span>
+                {paymentLinks.slice(0, 3).map((link) =>
+                  link.url ? (
+                    <a
+                      key={link.provider}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setMethod(link.settlementMethod)}
+                      className="inline-flex items-center gap-1 rounded border border-blue-200 bg-white px-2 py-0.5 font-medium text-blue-700 hover:bg-blue-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    >
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      <span>{link.label}</span>
+                    </a>
+                  ) : (
+                    <span key={link.provider} className="font-mono text-slate-600">
+                      {link.label}: {link.displayHandle}
+                    </span>
+                  ),
+                )}
+              </div>
+              {onOpenPayQr && (
+                <button
+                  type="button"
+                  onClick={onOpenPayQr}
+                  className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                >
+                  <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Show QR</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Payment Metadata Inputs */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

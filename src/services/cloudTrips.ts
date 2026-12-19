@@ -45,6 +45,8 @@ import {
   parseInviteInput,
   stripUndefinedDeep,
 } from '../utils/cloudInvite';
+import { normalizeFriendPaymentHandles } from '../utils/paymentLinks';
+import { normalizePaidBySharesMinor } from '../utils/settlement';
 import { normalizeTripState } from '../utils/tripLibrary';
 
 export interface CloudTripSummary {
@@ -87,10 +89,19 @@ function clampPhotoDataUrl(dataUrl?: string): string | undefined {
 
 function buildTripMetaDocFields(trip: TripState) {
   const normalized = normalizeTripState(trip);
-  const friends = normalized.friends.slice(0, BLUEPRINT_LIMITS.friendsMax).map((f) => ({
-    id: f.id.slice(0, 64),
-    name: clampString(f.name, 40, 'Traveler'),
-  }));
+  const friends = normalized.friends.slice(0, BLUEPRINT_LIMITS.friendsMax).map((f) => {
+    const paymentHandles = normalizeFriendPaymentHandles(f.paymentHandles);
+    return paymentHandles
+      ? {
+          id: f.id.slice(0, 64),
+          name: clampString(f.name, 40, 'Traveler'),
+          paymentHandles,
+        }
+      : {
+          id: f.id.slice(0, 64),
+          name: clampString(f.name, 40, 'Traveler'),
+        };
+  });
 
   return stripUndefinedDeep({
     tripName: clampString(normalized.tripName, BLUEPRINT_LIMITS.tripNameMax, 'Shared Trip'),
@@ -130,6 +141,10 @@ function buildExpenseDocFields(
     amountMinor: Math.max(1, Math.round(expense.amountMinor)),
     category: expense.category,
     paidById: expense.paidById.slice(0, 64),
+    paidBySharesMinor: normalizePaidBySharesMinor(
+      expense.paidBySharesMinor,
+      Math.max(1, Math.round(expense.amountMinor)),
+    ),
     participantIds: expense.participantIds.slice(0, BLUEPRINT_LIMITS.friendsMax),
     splitMode: expense.splitMode,
     customSharesMinor: expense.customSharesMinor,
@@ -431,6 +446,10 @@ export function subscribeToCloudTripDetail(
           amountMinor: Number(d.amountMinor ?? 0),
           category: d.category,
           paidById: String(d.paidById ?? ''),
+          paidBySharesMinor:
+            d.paidBySharesMinor && typeof d.paidBySharesMinor === 'object'
+              ? (d.paidBySharesMinor as Record<string, number>)
+              : undefined,
           participantIds: Array.isArray(d.participantIds) ? d.participantIds : [],
           splitMode: d.splitMode ?? 'equal',
           customSharesMinor: d.customSharesMinor,
@@ -569,6 +588,7 @@ export async function syncCloudExpenseSave(
         amountMinor: fields.amountMinor,
         category: fields.category,
         paidById: fields.paidById,
+        paidBySharesMinor: fields.paidBySharesMinor ?? deleteField(),
         participantIds: fields.participantIds,
         splitMode: fields.splitMode,
         date: fields.date,

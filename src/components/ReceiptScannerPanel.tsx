@@ -255,13 +255,30 @@ export function ReceiptScannerPanel({
         onExtracted(extracted);
 
         const parts: string[] = [];
+        const cur = extracted.currency ?? fallbackCurrency;
         if (extracted.merchant) parts.push(extracted.merchant);
         if (extracted.totalAmount !== null) {
-          const cur = extracted.currency ?? fallbackCurrency;
           const minor = parseAmountToMinorUnits(String(extracted.totalAmount), cur);
           parts.push(
             minor !== null ? formatMinorUnits(minor, cur) : `${extracted.totalAmount}`,
           );
+        }
+        if (extracted.lineItems && extracted.lineItems.length > 0) {
+          parts.push(
+            `${extracted.lineItems.length} ${extracted.lineItems.length === 1 ? 'item' : 'items'}`,
+          );
+        }
+        if (extracted.taxAmount && extracted.taxAmount > 0) {
+          const taxMinor = parseAmountToMinorUnits(String(extracted.taxAmount), cur);
+          if (taxMinor !== null) {
+            parts.push(`Tax ${formatMinorUnits(taxMinor, cur)}`);
+          }
+        }
+        if (extracted.tipAmount && extracted.tipAmount > 0) {
+          const tipMinor = parseAmountToMinorUnits(String(extracted.tipAmount), cur);
+          if (tipMinor !== null) {
+            parts.push(`Tip ${formatMinorUnits(tipMinor, cur)}`);
+          }
         }
         if (extracted.date) parts.push(extracted.date);
 
@@ -348,7 +365,7 @@ export function ReceiptScannerPanel({
               Scan receipt with camera
             </p>
             <p className="text-xs text-slate-500">
-              Capture or upload a receipt to auto-fill total, merchant, and date.
+              Capture or upload a receipt to auto-fill line items, tax, tip, merchant, and date.
             </p>
           </div>
 

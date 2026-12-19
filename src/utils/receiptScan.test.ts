@@ -98,3 +98,36 @@ test('isValidIsoDate and formatExtractedAmountInput handle currency decimals and
   assert.equal(formatExtractedAmountInput(42.5, 'USD'), '42.50');
   assert.equal(formatExtractedAmountInput(4500.4, 'JPY'), '4500');
 });
+
+test('parseScannedReceiptJson extracts valid lineItems, taxAmount, and tipAmount while dropping bad items', () => {
+  const raw = JSON.stringify({
+    merchant: 'Tonkatsu Maisen',
+    totalAmount: 55.8,
+    currency: 'USD',
+    date: '2026-11-19',
+    category: 'meals',
+    taxAmount: 4.5,
+    tipAmount: '8.30',
+    lineItems: [
+      { label: '  Kurobuta   Loin Set  ', amount: 24.0 },
+      { label: 'Matcha Beer', amount: '19.00' },
+      { label: '', amount: 10 },
+      { label: 'Free Water', amount: 0 },
+    ],
+  });
+
+  const parsed = parseScannedReceiptJson(raw);
+  assert.deepEqual(parsed, {
+    merchant: 'Tonkatsu Maisen',
+    totalAmount: 55.8,
+    currency: 'USD',
+    date: '2026-11-19',
+    category: 'meals',
+    lineItems: [
+      { label: 'Kurobuta Loin Set', amount: 24 },
+      { label: 'Matcha Beer', amount: 19 },
+    ],
+    taxAmount: 4.5,
+    tipAmount: 8.3,
+  });
+});

@@ -8,6 +8,7 @@ import {
   CATEGORY_LABELS,
   CATEGORY_ORDER,
   computeExpenseShares,
+  getExpensePayerSharesMinor,
 } from './settlement';
 
 export interface TravelerCategoryStat {
@@ -86,14 +87,16 @@ export function computeTravelerSpendStats(
 
     for (const { expense, shares } of sharesByExpense) {
       const personalShare = shares[friend.id] ?? 0;
-      const isPayer = expense.paidById === friend.id;
+      const payerShares = getExpensePayerSharesMinor(expense);
+      const paidByFriendMinor = payerShares[friend.id] ?? 0;
+      const isPayer = paidByFriendMinor > 0;
       const isParticipant = personalShare > 0 || expense.participantIds.includes(friend.id);
 
       const catEntry = categoryAccum.get(expense.category)!;
 
       if (isPayer) {
         paidCount += 1;
-        catEntry.paidMinor += expense.amountMinor;
+        catEntry.paidMinor += paidByFriendMinor;
       }
 
       if (isParticipant) {

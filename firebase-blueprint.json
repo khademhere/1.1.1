@@ -99,7 +99,7 @@
         },
         "friends": {
           "type": "array",
-          "description": "Travelers participating in expense splits (bounded to 25)."
+          "description": "Travelers participating in expense splits with optional saved paymentHandles (bounded to 25)."
         },
         "recurringExpenses": {
           "type": "array",
@@ -185,9 +185,13 @@
         },
         "paidById": {
           "type": "string",
-          "description": "Traveler ID of the payer.",
+          "description": "Traveler ID of the primary payer.",
           "minLength": 1,
           "maxLength": 64
+        },
+        "paidBySharesMinor": {
+          "type": "object",
+          "description": "Optional multi-payer map of traveler ID to minor units paid (bounded to 25)."
         },
         "participantIds": {
           "type": "array",

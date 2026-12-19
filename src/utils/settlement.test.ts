@@ -8,7 +8,11 @@ import {
   computePersonBalances,
   computeSpendingTrend,
   computeTripSpendMinor,
+  distributeEvenPayerShares,
   filterTripExpenses,
+  formatExpensePayersLabel,
+  getExpensePayerSharesMinor,
+  normalizePaidBySharesMinor,
 } from './settlement';
 import {
   formatMinorUnits,
@@ -250,4 +254,80 @@ test('computeSpendingTrend computes day-over-day increases, baseline decreases, 
   assert.equal(flatTrend.deltaMinor, 0);
   assert.equal(flatTrend.direction, 'flat');
   assert.equal(flatTrend.percentChange, null);
+});
+
+test('computePersonBalances accurately credits multi-payer receipts and keeps zero-sum invariant', () => {
+  const expenses: Expense[] = [
+    {
+      id: 'e-mp-1',
+      description: 'Group Airbnb Split Payment',
+      amountMinor: 10000, // $100 split 4 ways = $25 each
+      category: 'lodging',
+      paidById: 'f1',
+      paidBySharesMinor: { f1: 6000, f2: 4000 }, // Maya paid $60, Liam paid $40
+      participantIds: ['f1', 'f2', 'f3', 'f4'],
+      splitMode: 'equal',
+      date: '2026-11-20',
+    },
+  ];
+
+  const balances = computePersonBalances(friends, expenses);
+  assert.equal(
+    balances.reduce((acc, b) => acc + b.netMinor, 0),
+    0,
+  );
+  // Maya: paid 60, share 25 -> +35
+  assert.equal(balances[0].paidTripMinor, 6000);
+  assert.equal(balances[0].netMinor, 3500);
+  // Liam: paid 40, share 25 -> +15
+  assert.equal(balances[1].paidTripMinor, 4000);
+  assert.equal(balances[1].netMinor, 1500);
+  // Priya & Noah: paid 0, share 25 -> -25 each
+  assert.equal(balances[2].netMinor, -2500);
+  assert.equal(balances[3].netMinor, -2500);
+
+  const friendMap = new Map(friends.map((f) => [f.id, f.name]));
+  assert.equal(
+    formatExpensePayersLabel(expenses[0], friendMap, 'f2', 'USD'),
+    'Maya ($60.00) & Liam (You) ($40.00)',
+  );
+
+  // Search matches secondary payer even when not in participantIds
+  const nonPartExpense: Expense = {
+    id: 'e-mp-2',
+    description: 'Snacks',
+    amountMinor: 5000,
+    category: 'meals',
+    paidById: 'f1',
+    paidBySharesMinor: { f1: 3000, f4: 2000 },
+    participantIds: ['f1', 'f2'],
+    splitMode: 'equal',
+    date: '2026-11-21',
+  };
+  assert.equal(filterTripExpenses([nonPartExpense], friends, 'all', 'noah').length, 1);
+
+  // Fallback when shares mismatch amountMinor
+  assert.deepEqual(
+    getExpensePayerSharesMinor({
+      paidById: 'f1',
+      paidBySharesMinor: { f1: 1000, f2: 1000 },
+      amountMinor: 5000,
+    }),
+    { f1: 5000 },
+  );
+
+  // normalizePaidBySharesMinor drops single-payer and mismatched sums
+  assert.equal(normalizePaidBySharesMinor({ f1: 5000 }, 5000), undefined);
+  assert.equal(normalizePaidBySharesMinor({ f1: 3000, f2: 1000 }, 5000), undefined);
+  assert.deepEqual(normalizePaidBySharesMinor({ f1: 3000, f2: 2000 }, 5000), {
+    f1: 3000,
+    f2: 2000,
+  });
+
+  // distributeEvenPayerShares handles indivisible cents cleanly
+  assert.deepEqual(distributeEvenPayerShares(10000, ['f1', 'f2', 'f3']), {
+    f1: 3334,
+    f2: 3333,
+    f3: 3333,
+  });
 });

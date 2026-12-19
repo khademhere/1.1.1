@@ -1,10 +1,23 @@
-import { UserPlus, X } from 'lucide-react';
+import { CreditCard, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
-import type { CurrencyCode, PersonBalance } from '../types/trip';
+import type {
+  CurrencyCode,
+  Friend,
+  FriendPaymentHandles,
+  PaymentHandleProvider,
+  PersonBalance,
+} from '../types/trip';
 import { formatMinorUnits, formatSignedMinorUnits } from '../utils/currency';
+import {
+  PAYMENT_HANDLE_PROVIDERS,
+  PAYMENT_PROVIDER_META,
+  formatCompactHandlesSummary,
+  normalizeFriendPaymentHandles,
+} from '../utils/paymentLinks';
 
 interface BalancesPanelProps {
   balances: PersonBalance[];
+  friends?: Friend[];
   currency: CurrencyCode;
   selectedFriendId?: string;
   myFriendId?: string | null;
@@ -12,6 +25,10 @@ interface BalancesPanelProps {
   memberProfiles?: Record<string, string>;
   onSelectFriend?: (friendId: string) => void;
   onClaimFriend?: (friendId: string) => { ok: boolean; error?: string };
+  onUpdateFriendHandles?: (
+    friendId: string,
+    handles: FriendPaymentHandles | undefined,
+  ) => void;
   onAddFriend: (name: string) => { ok: boolean; error?: string };
   onRemoveFriend: (friendId: string) => void;
 }
@@ -26,6 +43,7 @@ function getInitials(name: string): string {
 
 export function BalancesPanel({
   balances,
+  friends = [],
   currency,
   selectedFriendId,
   myFriendId,
@@ -33,12 +51,54 @@ export function BalancesPanel({
   memberProfiles,
   onSelectFriend,
   onClaimFriend,
+  onUpdateFriendHandles,
   onAddFriend,
   onRemoveFriend,
 }: BalancesPanelProps) {
   const [newFriendName, setNewFriendName] = useState('');
   const [friendError, setFriendError] = useState<string | null>(null);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [editingHandlesFriendId, setEditingHandlesFriendId] = useState<string | null>(null);
+  const [handlesDraft, setHandlesDraft] = useState<Partial<Record<PaymentHandleProvider, string>>>({});
+  const [handlesError, setHandlesError] = useState<string | null>(null);
+
+  const openHandlesEditor = (friendId: string) => {
+    if (editingHandlesFriendId === friendId) {
+      setEditingHandlesFriendId(null);
+      setHandlesError(null);
+      return;
+    }
+    const existing = friends.find((f) => f.id === friendId)?.paymentHandles ?? {};
+    setHandlesDraft({
+      venmo: existing.venmo ?? '',
+      paypal: existing.paypal ?? '',
+      cashapp: existing.cashapp ?? '',
+      zelle: existing.zelle ?? '',
+      upi: existing.upi ?? '',
+    });
+    setHandlesError(null);
+    setEditingHandlesFriendId(friendId);
+  };
+
+  const handleSaveHandles = (friendId: string) => {
+    if (!onUpdateFriendHandles) return;
+    // Validate that any non-empty field passes sanitization
+    for (const provider of PAYMENT_HANDLE_PROVIDERS) {
+      const raw = (handlesDraft[provider] ?? '').trim();
+      if (!raw) continue;
+      const single = normalizeFriendPaymentHandles({ [provider]: raw });
+      if (!single) {
+        setHandlesError(
+          `Enter a valid ${PAYMENT_PROVIDER_META[provider].label} handle (${PAYMENT_PROVIDER_META[provider].placeholder}).`,
+        );
+        return;
+      }
+    }
+    const normalized = normalizeFriendPaymentHandles(handlesDraft);
+    onUpdateFriendHandles(friendId, normalized);
+    setEditingHandlesFriendId(null);
+    setHandlesError(null);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,7 +122,7 @@ export function BalancesPanel({
           Per-Person Balances
         </h2>
         <p className="mt-0.5 text-sm text-slate-500">
-          Live net position for each traveler — select anyone to inspect their breakdown.
+          Live net position and saved payment handles for each traveler.
         </p>
       </div>
 
@@ -79,6 +139,9 @@ export function BalancesPanel({
           )}
           <ul className="divide-y divide-slate-100" data-testid="balances-list">
             {balances.map((person) => {
+              const friendRecord = friends.find((f) => f.id === person.friendId);
+              const handlesSummary = formatCompactHandlesSummary(friendRecord);
+              const isEditingHandles = editingHandlesFriendId === person.friendId;
               const isPositive = person.netMinor > 0;
               const isNegative = person.netMinor < 0;
               const isSelected = selectedFriendId === person.friendId;
@@ -106,85 +169,185 @@ export function BalancesPanel({
               return (
                 <li
                   key={person.friendId}
-                  className={`flex items-center justify-between gap-3 px-5 py-3.5 transition-colors ${
-                    isSelected ? 'bg-blue-50/40' : ''
-                  }`}
+                  className={`transition-colors ${isSelected ? 'bg-blue-50/40' : ''}`}
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => onSelectFriend?.(person.friendId)}
-                      aria-pressed={isSelected}
-                      className="flex min-w-0 flex-1 items-center gap-3 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                    >
-                      <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border font-display text-xs font-semibold transition-colors ${
-                          isSelected
-                            ? 'border-blue-600 bg-blue-700 text-white'
-                            : 'border-slate-200 bg-slate-100 text-slate-700'
-                        }`}
-                        aria-hidden="true"
+                  <div className="flex items-center justify-between gap-3 px-5 py-3.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => onSelectFriend?.(person.friendId)}
+                        aria-pressed={isSelected}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                       >
-                        {getInitials(person.name)}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-slate-900">
-                          {person.name}
-                          {isMe && (
-                            <span className="ml-1.5 text-xs font-semibold text-blue-700">
-                              (You)
-                            </span>
+                        <div
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border font-display text-xs font-semibold transition-colors ${
+                            isSelected
+                              ? 'border-blue-600 bg-blue-700 text-white'
+                              : 'border-slate-200 bg-slate-100 text-slate-700'
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {getInitials(person.name)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-slate-900">
+                            {person.name}
+                            {isMe && (
+                              <span className="ml-1.5 text-xs font-semibold text-blue-700">
+                                (You)
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-xs text-slate-500 tabular-nums">
+                            Paid {formatMinorUnits(person.paidTripMinor, currency)} · Share{' '}
+                            {formatMinorUnits(person.shareTripMinor, currency)}
+                          </p>
+                          {handlesSummary && (
+                            <p className="truncate text-[11px] font-mono text-slate-400">
+                              {handlesSummary}
+                            </p>
                           )}
-                        </p>
-                        <p className="text-xs text-slate-500 tabular-nums">
-                          Paid {formatMinorUnits(person.paidTripMinor, currency)} · Share{' '}
-                          {formatMinorUnits(person.shareTripMinor, currency)}
-                        </p>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {onUpdateFriendHandles && (
+                          <button
+                            type="button"
+                            onClick={() => openHandlesEditor(person.friendId)}
+                            aria-expanded={isEditingHandles}
+                            aria-label={`Payment handles for ${person.name}`}
+                            data-testid={`edit-handles-${person.friendId}`}
+                            title={handlesSummary ? 'Edit payment handles' : 'Add payment handles'}
+                            className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                              isEditingHandles
+                                ? 'bg-slate-200 text-slate-900'
+                                : handlesSummary
+                                  ? 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                  : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                            }`}
+                          >
+                            <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="hidden sm:inline">
+                              {handlesSummary ? 'Handles' : 'Pay info'}
+                            </span>
+                          </button>
+                        )}
+
+                        {onClaimFriend && !claimedByOther && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onClaimFriend(isMe ? '' : person.friendId);
+                              setClaimError(res.ok ? null : (res.error ?? 'Could not update profile.'));
+                            }}
+                            data-testid={`claim-friend-${person.friendId}`}
+                            className={`rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                              isMe
+                                ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                                : 'text-blue-700 hover:bg-blue-50'
+                            }`}
+                          >
+                            {isMe ? 'Unclaim' : 'This is me'}
+                          </button>
+                        )}
+
+                        {claimedByOther && (
+                          <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0">
+                            Claimed
+                          </span>
+                        )}
+
+                        {canRemove && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveFriend(person.friendId)}
+                            aria-label={`Remove ${person.name}`}
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
-                    </button>
+                    </div>
 
-                    {onClaimFriend && !claimedByOther && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const res = onClaimFriend(isMe ? '' : person.friendId);
-                          setClaimError(res.ok ? null : (res.error ?? 'Could not update profile.'));
-                        }}
-                        data-testid={`claim-friend-${person.friendId}`}
-                        className={`rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                          isMe
-                            ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
-                            : 'text-blue-700 hover:bg-blue-50'
-                        }`}
-                      >
-                        {isMe ? 'Unclaim' : 'This is me'}
-                      </button>
-                    )}
-
-                    {claimedByOther && (
-                      <span className="text-[11px] font-medium text-slate-400 whitespace-nowrap shrink-0">
-                        Claimed
-                      </span>
-                    )}
-
-                    {canRemove && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveFriend(person.friendId)}
-                        aria-label={`Remove ${person.name}`}
-                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    )}
+                    <div className="text-right shrink-0">
+                      <p className={`font-mono text-sm font-semibold tabular-nums ${balanceColor}`}>
+                        {formatSignedMinorUnits(person.netMinor, currency)}
+                      </p>
+                      <p className={`text-xs font-medium ${balanceColor}`}>{statusText}</p>
+                    </div>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <p className={`font-mono text-sm font-semibold tabular-nums ${balanceColor}`}>
-                      {formatSignedMinorUnits(person.netMinor, currency)}
-                    </p>
-                    <p className={`text-xs font-medium ${balanceColor}`}>{statusText}</p>
-                  </div>
+                  {isEditingHandles && onUpdateFriendHandles && (
+                    <div
+                      data-testid={`handles-editor-${person.friendId}`}
+                      className="border-t border-slate-100 bg-slate-50/80 px-5 py-3 space-y-2.5"
+                    >
+                      <p className="text-xs font-semibold text-slate-700">
+                        Saved payment handles for {person.name}
+                      </p>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {PAYMENT_HANDLE_PROVIDERS.map((provider) => {
+                          const meta = PAYMENT_PROVIDER_META[provider];
+                          return (
+                            <div key={provider}>
+                              <label
+                                htmlFor={`handle-${person.friendId}-${provider}`}
+                                className="block text-[11px] font-medium text-slate-600"
+                              >
+                                {meta.label}
+                              </label>
+                              <input
+                                id={`handle-${person.friendId}-${provider}`}
+                                data-testid={`handle-input-${person.friendId}-${provider}`}
+                                type="text"
+                                value={handlesDraft[provider] ?? ''}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  setHandlesDraft((prev) => ({
+                                    ...prev,
+                                    [provider]: value,
+                                  }));
+                                  if (handlesError) setHandlesError(null);
+                                }}
+                                placeholder={meta.placeholder}
+                                maxLength={80}
+                                className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {handlesError && (
+                        <p role="alert" className="text-xs font-medium text-red-700">
+                          {handlesError}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingHandlesFriendId(null);
+                            setHandlesError(null);
+                          }}
+                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveHandles(person.friendId)}
+                          data-testid={`save-handles-${person.friendId}`}
+                          className="rounded-md bg-blue-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        >
+                          Save Handles
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </li>
               );
             })}

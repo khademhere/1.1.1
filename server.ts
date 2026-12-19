@@ -63,13 +63,13 @@ async function createApp() {
             },
             {
               text:
-                'Extract the merchant name, final total paid amount, 3-letter ISO currency code, receipt date (YYYY-MM-DD), and best matching category (lodging, meals, transit, or other) from this receipt image. Return empty string or 0 if a field is unreadable.',
+                'Extract the merchant name, final total paid amount, 3-letter ISO currency code, receipt date (YYYY-MM-DD), best matching category (lodging, meals, transit, or other), itemized lineItems (each with label and amount, excluding subtotal/tax/tip/grand total), taxAmount, and tipAmount from this receipt image. Return empty string, empty array, or 0 if a field is unreadable.',
             },
           ],
         },
         config: {
           systemInstruction:
-            'You are a precise receipt parser for a group travel expense splitter. Extract only values visibly supported by the receipt image. Prefer the final grand total (including tax/tip) over subtotals. Format dates strictly as YYYY-MM-DD.',
+            'You are a precise itemized receipt parser for a group travel expense splitter. Extract only values visibly printed on the receipt image. Prefer the final grand total (including tax/tip) over subtotals. Put individual dishes, drinks, tickets, or products in lineItems—never put subtotal, tax, tip, service fee summaries, discounts, or grand total lines inside lineItems. Format dates strictly as YYYY-MM-DD.',
           responseMimeType: 'application/json',
           thinkingConfig: {
             thinkingLevel: ThinkingLevel.LOW,
@@ -101,6 +101,34 @@ async function createApp() {
                 type: Type.STRING,
                 description:
                   'Best matching trip expense category: lodging, meals, transit, or other.',
+              },
+              taxAmount: {
+                type: Type.NUMBER,
+                description:
+                  'Tax, VAT, GST, or sales tax amount printed on the receipt as a non-negative number, or 0 if not listed.',
+              },
+              tipAmount: {
+                type: Type.NUMBER,
+                description:
+                  'Tip, gratuity, or service charge amount printed on the receipt as a non-negative number, or 0 if not listed.',
+              },
+              lineItems: {
+                type: Type.ARRAY,
+                description:
+                  'List of individual purchased line items shown on the receipt. Exclude subtotal, tax, tip, and grand total lines.',
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    label: {
+                      type: Type.STRING,
+                      description: 'Short readable item name (include quantity if > 1, e.g. "2x Tonkotsu Ramen").',
+                    },
+                    amount: {
+                      type: Type.NUMBER,
+                      description: 'Line total price for this item as a positive number without currency symbols.',
+                    },
+                  },
+                },
               },
             },
           },

@@ -139,6 +139,7 @@ service cloud.firestore {
           'amountMinor',
           'category',
           'paidById',
+          'paidBySharesMinor',
           'participantIds',
           'splitMode',
           'customSharesMinor',
@@ -179,6 +180,7 @@ service cloud.firestore {
         && data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 25 && data.participantIds[0] is string
         && isValidSplitMode(data.splitMode)
         && isValidIsoDate(data.date)
+        && (!('paidBySharesMinor' in data) || (data.paidBySharesMinor is map && data.paidBySharesMinor.size() <= 25))
         && (!('customSharesMinor' in data) || data.customSharesMinor is map)
         && (!('splitWeights' in data) || data.splitWeights is map)
         && (!('splitPercentages' in data) || data.splitPercentages is map)
@@ -358,6 +360,7 @@ service cloud.firestore {
               'amountMinor',
               'category',
               'paidById',
+              'paidBySharesMinor',
               'participantIds',
               'splitMode',
               'customSharesMinor',

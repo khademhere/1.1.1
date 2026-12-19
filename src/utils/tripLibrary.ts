@@ -8,6 +8,7 @@ import type {
 import { sanitizeBudgetLimitMinor } from './budget';
 import { CURRENCIES } from './currency';
 import { normalizeMemoryPhotos } from './memoryPhotos';
+import { normalizeFriendPaymentHandles } from './paymentLinks';
 import { normalizePolls } from './polls';
 import { normalizeActivityLog, normalizeMemberProfiles } from './activityLog';
 import {
@@ -78,7 +79,12 @@ export function normalizeTripState(
         typeof f.name === 'string' &&
         f.name.trim().length > 0,
     )
-    .map((f) => ({ id: f.id.trim(), name: f.name.trim() }));
+    .map((f) => {
+      const paymentHandles = normalizeFriendPaymentHandles(f.paymentHandles);
+      return paymentHandles
+        ? { id: f.id.trim(), name: f.name.trim(), paymentHandles }
+        : { id: f.id.trim(), name: f.name.trim() };
+    });
 
   const safeFriends =
     friends.length > 0

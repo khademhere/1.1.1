@@ -1,6 +1,10 @@
 import type { Expense, TripState } from '../types/trip';
 import { formatMinorUnitsInput } from './currency';
-import { CATEGORY_LABELS, computeExpenseShares } from './settlement';
+import {
+  CATEGORY_LABELS,
+  computeExpenseShares,
+  formatExpensePayersLabel,
+} from './settlement';
 
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
 
@@ -51,7 +55,7 @@ export function buildExpensesCsv(trip: TripState): string {
 
   for (const exp of sortedExpenses) {
     const shares = computeExpenseShares(exp, friendOrderIds);
-    const payerName = friendMap.get(exp.paidById) ?? 'Unknown';
+    const payerName = formatExpensePayersLabel(exp, friendMap, null, trip.currency);
     const participantNames = exp.participantIds
       .map((id) => friendMap.get(id))
       .filter((name): name is string => Boolean(name))
@@ -76,7 +80,17 @@ export function buildExpensesCsv(trip: TripState): string {
       escapeCsvField(payerName),
       escapeCsvField(trip.currency),
       escapeCsvField(formatMinorUnitsInput(exp.amountMinor, trip.currency), false),
-      escapeCsvField(exp.splitMode === 'custom' ? 'Custom' : 'Equal'),
+      escapeCsvField(
+        exp.splitMode === 'custom'
+          ? 'Custom'
+          : exp.splitMode === 'itemized'
+            ? 'Itemized'
+            : exp.splitMode === 'weighted'
+              ? 'Weighted'
+              : exp.splitMode === 'percentage'
+                ? 'Percentage'
+                : 'Equal',
+      ),
       escapeCsvField(participantNames),
       ...trip.friends.map((f) =>
         escapeCsvField(

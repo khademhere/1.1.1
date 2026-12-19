@@ -43,7 +43,14 @@ import {
   formatTripDateRange,
   previewRecurringSchedule,
 } from '../utils/recurring';
-import { CATEGORY_LABELS, CATEGORY_ORDER } from '../utils/settlement';
+import {
+  CATEGORY_LABELS,
+  CATEGORY_ORDER,
+  distributeEvenPayerShares,
+  getPrimaryPayerId,
+  isMultiPayerExpense,
+  normalizePaidBySharesMinor,
+} from '../utils/settlement';
 import {
   DEFAULT_TAG_SUGGESTIONS,
   normalizeTagList,
@@ -113,6 +120,8 @@ export function ExpenseModal({
 
   const [category, setCategory] = useState<ExpenseCategory>('meals');
   const [paidById, setPaidById] = useState('');
+  const [payerMode, setPayerMode] = useState<'single' | 'multiple'>('single');
+  const [payerInputs, setPayerInputs] = useState<Record<string, string>>({});
   const [date, setDate] = useState('');
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [splitMode, setSplitMode] = useState<SplitMode>('equal');
@@ -171,6 +180,19 @@ export function ExpenseModal({
 
       setCategory(source.category);
       setPaidById(source.paidById);
+      const sourceIsMultiPayer = isMultiPayerExpense(source);
+      setPayerMode(sourceIsMultiPayer ? 'multiple' : 'single');
+      const initialPayerInputs: Record<string, string> = {};
+      for (const f of friends) {
+        const paidVal = sourceIsMultiPayer
+          ? (source.paidBySharesMinor?.[f.id] ?? 0)
+          : f.id === source.paidById
+            ? source.amountMinor
+            : 0;
+        initialPayerInputs[f.id] =
+          paidVal > 0 ? formatMinorUnitsInput(paidVal, currency) : '';
+      }
+      setPayerInputs(initialPayerInputs);
       setDate(
         editingRecurring
           ? editingRecurring.startDate ?? tripStartDate
@@ -254,6 +276,8 @@ export function ExpenseModal({
           ? myFriendId
           : (friends[0]?.id ?? '');
       setPaidById(preferredPayerId);
+      setPayerMode('single');
+      setPayerInputs({});
       setDate(initialSchedule === 'once' ? today : tripStartDate);
       setParticipantIds(friends.map((f) => f.id));
       setSplitMode('equal');
@@ -439,6 +463,28 @@ export function ExpenseModal({
     return sum;
   }, [participantIds, customInputs, currency]);
 
+  const multiPayerSummary = useMemo(() => {
+    const shares: Record<string, number> = {};
+    let sum = 0;
+    let invalid = false;
+    let positiveCount = 0;
+    for (const f of friends) {
+      const raw = (payerInputs[f.id] ?? '').trim();
+      if (!raw) continue;
+      const parsed = parseNonNegativeMinorUnits(raw, currency);
+      if (parsed === null) {
+        invalid = true;
+        continue;
+      }
+      if (parsed > 0) {
+        shares[f.id] = parsed;
+        sum += parsed;
+        positiveCount += 1;
+      }
+    }
+    return { shares, sum, invalid, positiveCount };
+  }, [friends, payerInputs, currency]);
+
   const parsedWeightsMap = useMemo(() => {
     const map: Record<string, number> = {};
     for (const id of participantIds) {
@@ -566,15 +612,42 @@ export function ExpenseModal({
     if (data.currency && data.currency !== receiptCurrency) {
       handleReceiptCurrencyChange(data.currency);
     }
-    if (data.totalAmount !== null) {
-      setAmountInput(formatExtractedAmountInput(data.totalAmount, targetCurrency));
-    }
     if (data.date) {
       setDate(data.date);
     }
     if (data.category) {
       setCategory(data.category);
     }
+
+    const hasScannedItems =
+      schedule === 'once' && Array.isArray(data.lineItems) && data.lineItems.length > 0;
+
+    if (hasScannedItems && data.lineItems) {
+      const allFriendIds = friends.map((f) => f.id);
+      const stamp = Date.now().toString(36);
+      setSplitMode('itemized');
+      setLineItemDrafts(
+        data.lineItems.map((item, idx) => ({
+          id: `li-scan-${stamp}-${idx}`,
+          label: item.label,
+          amountInput: formatExtractedAmountInput(item.amount, targetCurrency),
+          participantIds: allFriendIds,
+        })),
+      );
+      setTaxInput(
+        data.taxAmount && data.taxAmount > 0
+          ? formatExtractedAmountInput(data.taxAmount, targetCurrency)
+          : '',
+      );
+      setTipInput(
+        data.tipAmount && data.tipAmount > 0
+          ? formatExtractedAmountInput(data.tipAmount, targetCurrency)
+          : '',
+      );
+    } else if (data.totalAmount !== null) {
+      setAmountInput(formatExtractedAmountInput(data.totalAmount, targetCurrency));
+    }
+
     if (error) setError(null);
   };
 
@@ -603,7 +676,33 @@ export function ExpenseModal({
       return;
     }
 
-    if (!paidById || !friends.some((f) => f.id === paidById)) {
+    let effectivePaidById = paidById;
+    let finalPaidBySharesMinor: Record<string, number> | undefined;
+
+    if (payerMode === 'multiple') {
+      if (multiPayerSummary.invalid) {
+        setError('Enter valid non-negative amounts for each payer.');
+        return;
+      }
+      if (multiPayerSummary.positiveCount === 0) {
+        setError('Enter how much at least one traveler paid.');
+        return;
+      }
+      if (multiPayerSummary.sum !== amountMinor) {
+        setError(
+          `Paid amounts sum to ${formatMinorUnits(multiPayerSummary.sum, currency)}, which must equal ${formatMinorUnits(amountMinor, currency)}.`,
+        );
+        return;
+      }
+      effectivePaidById = getPrimaryPayerId(
+        multiPayerSummary.shares,
+        friends[0]?.id ?? paidById,
+      );
+      finalPaidBySharesMinor = normalizePaidBySharesMinor(
+        multiPayerSummary.shares,
+        amountMinor,
+      );
+    } else if (!paidById || !friends.some((f) => f.id === paidById)) {
       setError('Please select who paid for this receipt.');
       return;
     }
@@ -739,7 +838,8 @@ export function ExpenseModal({
           amountMinor,
           category,
           frequency: schedule,
-          paidById,
+          paidById: effectivePaidById,
+          paidBySharesMinor: finalPaidBySharesMinor,
           participantIds: finalParticipantIds,
           splitMode: splitMode === 'itemized' ? 'equal' : splitMode,
           customSharesMinor,
@@ -765,7 +865,8 @@ export function ExpenseModal({
         description: trimmedDesc,
         amountMinor,
         category,
-        paidById,
+        paidById: effectivePaidById,
+        paidBySharesMinor: finalPaidBySharesMinor,
         participantIds: finalParticipantIds,
         splitMode,
         customSharesMinor,
@@ -1145,24 +1246,207 @@ export function ExpenseModal({
             </div>
 
             <div>
-              <label htmlFor="expense-payer" className="block text-xs font-medium text-slate-700">
-                Paid by
-              </label>
-              <select
-                id="expense-payer"
-                value={paidById}
-                onChange={(e) => setPaidById(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-              >
-                {friends.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                    {f.id === myFriendId ? ' (You)' : ''}
-                  </option>
-                ))}
-              </select>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="expense-payer" className="block text-xs font-medium text-slate-700">
+                  Paid by
+                </label>
+                {friends.length > 1 && (
+                  <div
+                    role="group"
+                    aria-label="Number of payers"
+                    className="inline-flex rounded-md bg-slate-100 p-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayerMode('single');
+                        if (error) setError(null);
+                      }}
+                      aria-pressed={payerMode === 'single'}
+                      data-testid="payer-mode-single"
+                      className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap ${
+                        payerMode === 'single'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Single
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayerMode('multiple');
+                        const hasAny = Object.values(payerInputs).some(
+                          (v) => v.trim().length > 0 && Number(v) > 0,
+                        );
+                        if (!hasAny && parsedTotalMinor && parsedTotalMinor > 0) {
+                          const targetIds =
+                            participantIds.length >= 2
+                              ? participantIds
+                              : friends.map((f) => f.id);
+                          const even = distributeEvenPayerShares(parsedTotalMinor, targetIds);
+                          const next: Record<string, string> = {};
+                          for (const [id, amt] of Object.entries(even)) {
+                            next[id] = formatMinorUnitsInput(amt, currency);
+                          }
+                          setPayerInputs(next);
+                        }
+                        if (error) setError(null);
+                      }}
+                      aria-pressed={payerMode === 'multiple'}
+                      data-testid="payer-mode-multiple"
+                      className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap ${
+                        payerMode === 'multiple'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Multiple
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {payerMode === 'single' ? (
+                <select
+                  id="expense-payer"
+                  value={paidById}
+                  onChange={(e) => setPaidById(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                >
+                  {friends.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                      {f.id === myFriendId ? ' (You)' : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Enter each payer&apos;s contribution in {currency} below.
+                </p>
+              )}
             </div>
           </div>
+
+          {/* Multi-Payer Contribution Inputs */}
+          {payerMode === 'multiple' && (
+            <div
+              data-testid="multi-payer-panel"
+              className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-800">
+                  Who paid how much? ({currency})
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!parsedTotalMinor || parsedTotalMinor <= 0) return;
+                      const targetIds =
+                        participantIds.length >= 2
+                          ? participantIds
+                          : friends.map((f) => f.id);
+                      const even = distributeEvenPayerShares(parsedTotalMinor, targetIds);
+                      const next: Record<string, string> = {};
+                      for (const [id, amt] of Object.entries(even)) {
+                        next[id] = formatMinorUnitsInput(amt, currency);
+                      }
+                      setPayerInputs(next);
+                      if (error) setError(null);
+                    }}
+                    disabled={!parsedTotalMinor}
+                    className="font-medium text-blue-700 hover:underline disabled:opacity-40 whitespace-nowrap"
+                  >
+                    Split paid evenly
+                  </button>
+                  <span className="text-slate-300" aria-hidden="true">
+                    /
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPayerInputs({});
+                      if (error) setError(null);
+                    }}
+                    className="font-medium text-slate-600 hover:text-slate-900 hover:underline whitespace-nowrap"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {friends.map((f) => (
+                  <div
+                    key={f.id}
+                    className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5"
+                  >
+                    <label
+                      htmlFor={`payer-share-${f.id}`}
+                      className="min-w-0 truncate text-xs font-medium text-slate-800"
+                    >
+                      {f.name}
+                      {f.id === myFriendId ? ' (You)' : ''}
+                    </label>
+                    <div className="relative w-24 shrink-0">
+                      <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-[11px] text-slate-400">
+                        {baseCurrencyConfig.symbol}
+                      </span>
+                      <input
+                        id={`payer-share-${f.id}`}
+                        data-testid={`payer-share-input-${f.id}`}
+                        type="text"
+                        inputMode="decimal"
+                        value={payerInputs[f.id] ?? ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPayerInputs((prev) => ({
+                            ...prev,
+                            [f.id]: val,
+                          }));
+                          if (error) setError(null);
+                        }}
+                        placeholder={baseCurrencyConfig.decimals === 0 ? '0' : '0.00'}
+                        className="w-full rounded border border-slate-200 bg-white py-1 pl-6 pr-2 text-right font-mono text-xs text-slate-900 placeholder:text-slate-300 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {parsedTotalMinor !== null && (
+                <p
+                  data-testid="multi-payer-sum-status"
+                  className="text-xs text-slate-600 tabular-nums"
+                >
+                  Paid total:{' '}
+                  <span
+                    className={`font-mono font-semibold ${
+                      !multiPayerSummary.invalid &&
+                      multiPayerSummary.sum === parsedTotalMinor
+                        ? 'text-emerald-700'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    {formatMinorUnits(multiPayerSummary.sum, currency)}
+                  </span>{' '}
+                  of {formatMinorUnits(parsedTotalMinor, currency)}
+                  {!multiPayerSummary.invalid &&
+                    multiPayerSummary.sum !== parsedTotalMinor && (
+                      <span className="ml-1 text-slate-500">
+                        (
+                        {multiPayerSummary.sum < parsedTotalMinor
+                          ? `${formatMinorUnits(parsedTotalMinor - multiPayerSummary.sum, currency)} remaining`
+                          : `${formatMinorUnits(multiPayerSummary.sum - parsedTotalMinor, currency)} over`}
+                        )
+                      </span>
+                    )}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Custom Labels / Expense Tags */}
           <div>

@@ -13,6 +13,7 @@ import { CloudShareModal } from './components/CloudShareModal';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ExpenseModal } from './components/ExpenseModal';
 import { PackingWorkspace } from './components/PackingWorkspace';
+import { PaymentQrModal } from './components/PaymentQrModal';
 import { PdfExportModal } from './components/PdfExportModal';
 import { ReceiptsSection } from './components/ReceiptsSection';
 import { RecurringExpensesPanel } from './components/RecurringExpensesPanel';
@@ -54,6 +55,7 @@ import type {
   ChecklistItem,
   CurrencyCode,
   Expense,
+  FriendPaymentHandles,
   PollCategory,
   RecurrenceFrequency,
   RecurringExpense,
@@ -112,6 +114,7 @@ import {
   computePersonBalances,
   computeSpendingTrend,
   computeTripSpendMinor,
+  formatExpensePayersLabel,
   type DailySpendBaseline,
 } from './utils/settlement';
 import { buildSettlementDescription } from './utils/settlementProof';
@@ -225,6 +228,7 @@ export default function App() {
   const [editingRecurring, setEditingRecurring] = useState<RecurringExpense | null>(null);
   const [settlementModalTarget, setSettlementModalTarget] =
     useState<SettlementModalTarget | null>(null);
+  const [payQrTransfer, setPayQrTransfer] = useState<Transfer | null>(null);
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -670,8 +674,12 @@ export default function App() {
           authorUid: user?.uid,
         };
 
-    const payerName =
-      trip.friends.find((f) => f.id === savedExpense.paidById)?.name ?? 'Traveler';
+    const payerLabel = formatExpensePayersLabel(
+      savedExpense,
+      new Map(trip.friends.map((f) => [f.id, f.name])),
+      null,
+      trip.currency,
+    );
     const amountLabel = formatMinorUnits(savedExpense.amountMinor, trip.currency);
     const { entry, activityLog } = buildActivityAppend(trip, {
       kind: existingId && prevMatch ? 'expense-edited' : 'expense-added',
@@ -679,7 +687,7 @@ export default function App() {
         existingId && prevMatch
           ? `Edited receipt "${savedExpense.description}"`
           : `Added receipt "${savedExpense.description}"`,
-      detail: `${amountLabel} · Paid by ${payerName}`,
+      detail: `${amountLabel} · Paid by ${payerLabel}`,
       undoPayload:
         existingId && prevMatch
           ? {
@@ -1076,8 +1084,41 @@ export default function App() {
     });
   };
 
-  const handleMarkPaid = (transfer: Transfer) => {
-    setSettlementModalTarget(buildTargetFromTransfer(transfer, getLocalDateString()));
+  const handleUpdateFriendPaymentHandles = (
+    friendId: string,
+    paymentHandles: FriendPaymentHandles | undefined,
+  ) => {
+    const targetName =
+      trip.friends.find((f) => f.id === friendId)?.name ?? 'Traveler';
+    setTripAndSyncMeta((prev) => {
+      const nextFriends = prev.friends.map((f) => {
+        if (f.id !== friendId) return f;
+        if (paymentHandles) {
+          return { ...f, paymentHandles };
+        }
+        const { paymentHandles: _omit, ...rest } = f;
+        return rest;
+      });
+      const { activityLog } = buildActivityAppend(prev, {
+        kind: 'trip-updated',
+        summary: paymentHandles
+          ? `Updated payment handles for ${targetName}`
+          : `Cleared payment handles for ${targetName}`,
+      });
+      return {
+        ...prev,
+        friends: nextFriends,
+        activityLog,
+      };
+    });
+  };
+
+  const handleMarkPaid = (transfer: Transfer, preferredMethod?: string) => {
+    const target = buildTargetFromTransfer(transfer, getLocalDateString());
+    if (preferredMethod) {
+      target.initialMethod = preferredMethod;
+    }
+    setSettlementModalTarget(target);
   };
 
   const handleEditSettlementProof = (settlement: Expense) => {
@@ -1638,6 +1679,7 @@ export default function App() {
     setEditingExpense(null);
     setEditingRecurring(null);
     setSettlementModalTarget(null);
+    setPayQrTransfer(null);
     setPdfModalOpen(false);
   };
 
@@ -1984,14 +2026,17 @@ export default function App() {
             <div className="space-y-6 lg:col-span-5">
               <TransfersPanel
                 transfers={transfers}
+                friends={trip.friends}
                 hasExpenses={tripReceiptCount > 0}
                 currency={trip.currency}
                 summaryText={summaryText}
                 onMarkPaid={handleMarkPaid}
+                onOpenPayQr={setPayQrTransfer}
               />
 
               <BalancesPanel
                 balances={balances}
+                friends={trip.friends}
                 currency={trip.currency}
                 selectedFriendId={effectiveSelectedFriendId}
                 myFriendId={myFriendId}
@@ -1999,6 +2044,7 @@ export default function App() {
                 memberProfiles={trip.memberProfiles}
                 onSelectFriend={setSelectedFriendId}
                 onClaimFriend={handleClaimFriend}
+                onUpdateFriendHandles={handleUpdateFriendPaymentHandles}
                 onAddFriend={handleAddFriend}
                 onRemoveFriend={handleRemoveFriend}
               />
@@ -2096,10 +2142,48 @@ export default function App() {
         onClose={() => setConverterOpen(false)}
       />
 
+      <PaymentQrModal
+        transfer={payQrTransfer}
+        recipient={
+          payQrTransfer
+            ? trip.friends.find((f) => f.id === payQrTransfer.toId) ?? null
+            : null
+        }
+        tripName={trip.tripName}
+        currency={trip.currency}
+        onClose={() => setPayQrTransfer(null)}
+        onMarkPaid={(tx, preferredMethod) => {
+          setPayQrTransfer(null);
+          handleMarkPaid(tx, preferredMethod);
+        }}
+      />
+
       <SettlementPaymentModal
         target={settlementModalTarget}
         tripName={trip.tripName}
         currency={trip.currency}
+        recipientHandles={
+          settlementModalTarget
+            ? trip.friends.find((f) => f.id === settlementModalTarget.toId)
+                ?.paymentHandles
+            : undefined
+        }
+        onOpenPayQr={
+          settlementModalTarget
+            ? () => {
+                const tx: Transfer = {
+                  id: `qr-${settlementModalTarget.fromId}-${settlementModalTarget.toId}`,
+                  fromId: settlementModalTarget.fromId,
+                  fromName: settlementModalTarget.fromName,
+                  toId: settlementModalTarget.toId,
+                  toName: settlementModalTarget.toName,
+                  amountMinor: settlementModalTarget.amountMinor,
+                };
+                setSettlementModalTarget(null);
+                setPayQrTransfer(tx);
+              }
+            : undefined
+        }
         onClose={() => setSettlementModalTarget(null)}
         onConfirm={handleConfirmSettlementPayment}
       />
