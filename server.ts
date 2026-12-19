@@ -334,7 +334,36 @@ async function createApp() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      plugins: [
+        {
+          name: 'disable-vite-client-ws',
+          apply: 'serve',
+          transform(code, id) {
+            const cleanId = id.split('?')[0];
+            if (
+              cleanId !== '/@vite/client' &&
+              !cleanId.endsWith('/vite/dist/client/client.mjs')
+            ) {
+              return null;
+            }
+            const next = code
+              .replace(
+                'await wsTransport.connect(handlers);',
+                'return; /* WebSocket disabled in middleware mode */'
+              )
+              .replace(
+                'wsTransport.send(data);',
+                'return; /* WebSocket send disabled */'
+              );
+            return next !== code ? next : null;
+          },
+        },
+      ],
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
