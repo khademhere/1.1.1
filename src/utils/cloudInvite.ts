@@ -16,6 +16,7 @@ export const BLUEPRINT_LIMITS = {
   commentsMax: 50,
   lineItemsMax: 60,
   activityLogMax: 40,
+  splitPresetsMax: 12,
 } as const;
 
 export interface ParsedInvite {

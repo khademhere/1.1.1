@@ -83,6 +83,7 @@ service cloud.firestore {
           'lastJoinInviteCode',
           'friends',
           'recurringExpenses',
+          'splitPresets',
           'checklist',
           'milestones',
           'polls',
@@ -118,6 +119,7 @@ service cloud.firestore {
         && data.friends.size() <= 25
         && data.friends[0] is map
         && (!('recurringExpenses' in data) || (data.recurringExpenses is list && data.recurringExpenses.size() <= 30))
+        && (!('splitPresets' in data) || (data.splitPresets is list && data.splitPresets.size() <= 12))
         && (!('checklist' in data) || (data.checklist is list && data.checklist.size() <= 120))
         && (!('milestones' in data) || (data.milestones is list && data.milestones.size() <= 100))
         && (!('polls' in data) || (data.polls is list && data.polls.size() <= 40))
@@ -298,6 +300,7 @@ service cloud.firestore {
             'categoryBudgets',
             'friends',
             'recurringExpenses',
+            'splitPresets',
             'checklist',
             'milestones',
             'polls',

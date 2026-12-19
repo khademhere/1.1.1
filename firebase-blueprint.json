@@ -109,6 +109,10 @@
           "type": "array",
           "description": "Recurring expense rules for the trip (bounded to 30)."
         },
+        "splitPresets": {
+          "type": "array",
+          "description": "Saved reusable split presets for quick receipt entry (bounded to 12)."
+        },
         "checklist": {
           "type": "array",
           "description": "Collaborative packing and prep checklist items (bounded to 120)."

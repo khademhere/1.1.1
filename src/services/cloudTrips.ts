@@ -119,6 +119,10 @@ function buildTripMetaDocFields(trip: TripState) {
       0,
       BLUEPRINT_LIMITS.recurringMax,
     ),
+    splitPresets: (normalized.splitPresets ?? []).slice(
+      0,
+      BLUEPRINT_LIMITS.splitPresetsMax,
+    ),
     checklist: (normalized.checklist ?? []).slice(0, BLUEPRINT_LIMITS.checklistMax),
     milestones: (normalized.milestones ?? []).slice(0, BLUEPRINT_LIMITS.milestonesMax),
     polls: (normalized.polls ?? []).slice(0, BLUEPRINT_LIMITS.pollsMax),
@@ -376,6 +380,7 @@ export function subscribeToUserCloudTrips(
           recurringExpenses: Array.isArray(data.recurringExpenses)
             ? data.recurringExpenses
             : [],
+          splitPresets: Array.isArray(data.splitPresets) ? data.splitPresets : [],
           checklist: Array.isArray(data.checklist) ? data.checklist : [],
           milestones: Array.isArray(data.milestones) ? data.milestones : [],
           polls: Array.isArray(data.polls) ? data.polls : [],
@@ -557,6 +562,7 @@ export async function syncCloudTripMetadata(
         meta.categoryBudgets !== undefined ? meta.categoryBudgets : deleteField(),
       friends: meta.friends,
       recurringExpenses: meta.recurringExpenses ?? [],
+      splitPresets: meta.splitPresets ?? [],
       checklist: meta.checklist ?? [],
       milestones: meta.milestones ?? [],
       polls: meta.polls ?? [],

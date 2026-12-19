@@ -10,6 +10,7 @@ import {
   Layers,
   Minus,
   Pencil,
+  Sparkles,
   Target,
   TrendingDown,
   TrendingUp,
@@ -78,6 +79,7 @@ interface TripHeaderProps {
   ) => void;
   onChangeCurrency: (currency: CurrencyCode) => void;
   onOpenConverter: () => void;
+  onOpenRecap?: () => void;
 }
 
 export function TripHeader({
@@ -111,6 +113,7 @@ export function TripHeader({
   onUpdateBudgetLimit,
   onChangeCurrency,
   onOpenConverter,
+  onOpenRecap,
 }: TripHeaderProps) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(tripName);
@@ -496,6 +499,18 @@ export function TripHeader({
             <ArrowLeftRight className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
             <span>FX Converter</span>
           </button>
+
+          {onOpenRecap && (
+            <button
+              type="button"
+              onClick={onOpenRecap}
+              data-testid="open-trip-recap"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span>Recap</span>
+            </button>
+          )}
         </div>
       </div>
 

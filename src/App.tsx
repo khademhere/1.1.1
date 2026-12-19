@@ -13,6 +13,7 @@ import { CloudShareModal } from './components/CloudShareModal';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ExpenseModal } from './components/ExpenseModal';
 import { LedgerInsightsDrawer } from './components/LedgerInsightsDrawer';
+import { OfflineBanner } from './components/OfflineBanner';
 import { PackingWorkspace } from './components/PackingWorkspace';
 import { PaymentQrModal } from './components/PaymentQrModal';
 import { PdfExportModal } from './components/PdfExportModal';
@@ -24,11 +25,13 @@ import {
   type SettlementConfirmPayload,
   type SettlementModalTarget,
 } from './components/SettlementPaymentModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { TopBar, type WorkspaceView } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
 import { TripHeader } from './components/TripHeader';
 import { TripManagerModal } from './components/TripManagerModal';
 import { TripPollsPanel } from './components/TripPollsPanel';
+import { TripRecapModal } from './components/TripRecapModal';
 import { TripTimelineView } from './components/TripTimelineView';
 import { UndoToast } from './components/UndoToast';
 import { createDemoTrip } from './data/demoTrip';
@@ -59,6 +62,7 @@ import type {
   PollCategory,
   RecurrenceFrequency,
   RecurringExpense,
+  SplitPreset,
   Transfer,
   TripActivityEntry,
   TripActivityKind,
@@ -104,6 +108,10 @@ import {
 import { buildCsvFilename, buildExpensesCsv } from './utils/csv';
 import type { ParsedQuickExpense } from './utils/quickExpense';
 import { buildDuplicatedExpenseData } from './utils/receiptSorting';
+import {
+  normalizeSplitPresets,
+  shouldIgnoreKeyboardShortcut,
+} from './utils/splitPresets';
 import {
   deriveDefaultTripDates,
   isValidTripDate,
@@ -224,6 +232,8 @@ export default function App() {
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [converterOpen, setConverterOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [autoStartCamera, setAutoStartCamera] = useState(false);
   const [initialSchedule, setInitialSchedule] = useState<'once' | RecurrenceFrequency>('once');
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -1684,6 +1694,116 @@ export default function App() {
     syncMetadataForCloud(nextTrip);
   };
 
+  const handleSaveSplitPreset = (presetInput: Omit<SplitPreset, 'id'>) => {
+    const newPreset: SplitPreset = {
+      ...presetInput,
+      id: `preset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    };
+    const nextPresets = normalizeSplitPresets(
+      [newPreset, ...(trip.splitPresets ?? [])],
+      trip.friends,
+    );
+    const nextTrip: TripState = {
+      ...trip,
+      splitPresets: nextPresets,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    syncMetadataForCloud(nextTrip);
+  };
+
+  const handleDeleteSplitPreset = (presetId: string) => {
+    const nextPresets = (trip.splitPresets ?? []).filter((p) => p.id !== presetId);
+    const nextTrip: TripState = {
+      ...trip,
+      splitPresets: nextPresets,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    syncMetadataForCloud(nextTrip);
+  };
+
+  useEffect(() => {
+    const anyModalOpen =
+      modalOpen ||
+      tripManagerOpen ||
+      cloudSyncOpen ||
+      converterOpen ||
+      pdfModalOpen ||
+      recapOpen ||
+      shortcutsOpen ||
+      Boolean(payQrTransfer) ||
+      Boolean(settlementModalTarget);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (anyModalOpen) return;
+      if (shouldIgnoreKeyboardShortcut(e, e.target)) return;
+
+      const key = e.key;
+      if (key === '?') {
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      if (key === '/') {
+        e.preventDefault();
+        setActiveView('ledger');
+        setTimeout(() => {
+          document.getElementById('receipt-search')?.focus();
+        }, 40);
+        return;
+      }
+      const lower = key.toLowerCase();
+      if (lower === 'n' && trip.friends.length > 0) {
+        e.preventDefault();
+        setAutoStartCamera(false);
+        setEditingExpense(null);
+        setEditingRecurring(null);
+        setQuickDraft(null);
+        setInitialSchedule('once');
+        setModalOpen(true);
+        return;
+      }
+      if (lower === 's' && trip.friends.length > 0) {
+        e.preventDefault();
+        setEditingExpense(null);
+        setEditingRecurring(null);
+        setQuickDraft(null);
+        setInitialSchedule('once');
+        setAutoStartCamera(true);
+        setModalOpen(true);
+        return;
+      }
+      if (lower === 'q') {
+        e.preventDefault();
+        setActiveView('ledger');
+        setTimeout(() => {
+          const el = document.querySelector<HTMLInputElement>(
+            '[data-testid="quick-expense-input"]',
+          );
+          el?.focus();
+        }, 40);
+        return;
+      }
+      if (lower === 'r') {
+        e.preventDefault();
+        setRecapOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    modalOpen,
+    tripManagerOpen,
+    cloudSyncOpen,
+    converterOpen,
+    pdfModalOpen,
+    recapOpen,
+    shortcutsOpen,
+    payQrTransfer,
+    settlementModalTarget,
+    trip.friends.length,
+  ]);
+
   const handleUndoActivity = (activityId: string) => {
     const entry = (trip.activityLog ?? []).find((item) => item.id === activityId);
     if (!entry || !entry.undoPayload || entry.undoneAt) return;
@@ -1929,6 +2049,7 @@ export default function App() {
           activeView={activeView}
           onSelectView={setActiveView}
           onOpenAddExpense={handleOpenAddExpense}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
           disabledAdd={trip.friends.length === 0}
         />
       </div>
@@ -1967,6 +2088,7 @@ export default function App() {
           onUpdateBudgetLimit={handleUpdateBudgetLimit}
           onChangeCurrency={handleChangeCurrency}
           onOpenConverter={() => setConverterOpen(true)}
+          onOpenRecap={() => setRecapOpen(true)}
         />
 
         {/* Workspace View Switcher Tabs */}
@@ -2258,6 +2380,7 @@ export default function App() {
         myFriendId={myFriendId}
         currency={trip.currency}
         availableTags={availableTags}
+        splitPresets={trip.splitPresets ?? []}
         autoStartCamera={autoStartCamera}
         onClose={() => {
           setModalOpen(false);
@@ -2268,6 +2391,8 @@ export default function App() {
         }}
         onSave={handleSaveExpense}
         onSaveRecurring={handleSaveRecurring}
+        onSaveSplitPreset={handleSaveSplitPreset}
+        onDeleteSplitPreset={handleDeleteSplitPreset}
       />
 
       <CurrencyConverterModal
@@ -2330,6 +2455,19 @@ export default function App() {
         categoryBreakdown={categoryBreakdown}
         onClose={() => setPdfModalOpen(false)}
       />
+
+      <TripRecapModal
+        isOpen={recapOpen}
+        trip={trip}
+        onClose={() => setRecapOpen(false)}
+      />
+
+      <ShortcutsModal
+        isOpen={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
+
+      <OfflineBanner />
 
       <UndoToast
         entry={lastUndoableEntry}

@@ -11,6 +11,7 @@ import { normalizeMemoryPhotos } from './memoryPhotos';
 import { normalizeFriendPaymentHandles } from './paymentLinks';
 import { normalizePolls } from './polls';
 import { normalizeActivityLog, normalizeMemberProfiles } from './activityLog';
+import { normalizeSplitPresets } from './splitPresets';
 import {
   addDaysIso,
   deriveDefaultTripDates,
@@ -109,6 +110,7 @@ export function normalizeTripState(
   const recurringExpenses = Array.isArray(rawTrip.recurringExpenses)
     ? rawTrip.recurringExpenses
     : [];
+  const splitPresets = normalizeSplitPresets(rawTrip.splitPresets, safeFriends);
   const checklist = Array.isArray(rawTrip.checklist) ? rawTrip.checklist : [];
   const milestones = Array.isArray(rawTrip.milestones) ? rawTrip.milestones : [];
   const memoryPhotos = normalizeMemoryPhotos(rawTrip.memoryPhotos);
@@ -129,6 +131,7 @@ export function normalizeTripState(
     budgetLimitMinor,
     categoryBudgets,
     recurringExpenses,
+    splitPresets,
     checklist,
     milestones,
     memoryPhotos,

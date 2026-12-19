@@ -204,6 +204,16 @@ export interface TripActivityEntry {
   undoneAt?: string;
 }
 
+export interface SplitPreset {
+  id: string;
+  name: string;
+  category?: ExpenseCategory;
+  participantIds: string[];
+  splitMode: 'equal' | 'weighted' | 'percentage';
+  splitWeights?: Record<string, number>;
+  splitPercentages?: Record<string, number>;
+}
+
 export interface TripState {
   tripName: string;
   currency: CurrencyCode;
@@ -214,6 +224,7 @@ export interface TripState {
   friends: Friend[];
   expenses: Expense[];
   recurringExpenses?: RecurringExpense[];
+  splitPresets?: SplitPreset[];
   checklist?: ChecklistItem[];
   milestones?: TripMilestone[];
   memoryPhotos?: TripMemoryPhoto[];

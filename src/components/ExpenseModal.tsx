@@ -1,4 +1,4 @@
-import { Plus, RefreshCw, Repeat, Tag, Trash2, X } from 'lucide-react';
+import { BookmarkPlus, Plus, RefreshCw, Repeat, Tag, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {
   CurrencyCode,
@@ -9,6 +9,7 @@ import type {
   RecurrenceFrequency,
   RecurringExpense,
   SplitMode,
+  SplitPreset,
 } from '../types/trip';
 import {
   CURRENCIES,
@@ -58,6 +59,12 @@ import {
 } from '../utils/tags';
 import { isValidExpensePhotoDataUrl } from '../utils/expensePhoto';
 import type { ParsedQuickExpense } from '../utils/quickExpense';
+import {
+  MAX_SPLIT_PRESETS,
+  buildAppliedPresetDraft,
+  formatSplitPresetSummary,
+  sanitizePresetName,
+} from '../utils/splitPresets';
 import { ExpensePhotoPicker } from './ExpensePhotoPicker';
 import { ReceiptScannerPanel } from './ReceiptScannerPanel';
 
@@ -82,6 +89,7 @@ interface ExpenseModalProps {
   myFriendId?: string | null;
   currency: CurrencyCode;
   availableTags?: string[];
+  splitPresets?: SplitPreset[];
   autoStartCamera?: boolean;
   onClose: () => void;
   onSave: (expenseData: Omit<Expense, 'id'>, existingId?: string) => void;
@@ -89,6 +97,8 @@ interface ExpenseModalProps {
     ruleData: Omit<RecurringExpense, 'id'>,
     existingId?: string,
   ) => void;
+  onSaveSplitPreset?: (preset: Omit<SplitPreset, 'id'>) => void;
+  onDeleteSplitPreset?: (presetId: string) => void;
 }
 
 export function ExpenseModal({
@@ -103,10 +113,13 @@ export function ExpenseModal({
   myFriendId,
   currency,
   availableTags = [],
+  splitPresets = [],
   autoStartCamera = false,
   onClose,
   onSave,
   onSaveRecurring,
+  onSaveSplitPreset,
+  onDeleteSplitPreset,
 }: ExpenseModalProps) {
   const baseCurrencyConfig = getCurrencyConfig(currency);
 
@@ -137,6 +150,9 @@ export function ExpenseModal({
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
+  const [showSavePreset, setShowSavePreset] = useState(false);
+  const [presetNameDraft, setPresetNameDraft] = useState('');
+  const [presetNotice, setPresetNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const receiptCurrencyConfig = getCurrencyConfig(receiptCurrency);
@@ -1621,6 +1637,176 @@ export function ExpenseModal({
 
           {/* Participants & Split Mode */}
           <div className="border-t border-slate-200 pt-4">
+            {/* Saved Split Presets */}
+            {(splitPresets.length > 0 || onSaveSplitPreset) && (
+              <div
+                data-testid="split-presets-bar"
+                className="mb-3 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
+                      Presets
+                    </span>
+                    {splitPresets.length === 0 ? (
+                      <span className="text-xs text-slate-400">
+                        Save reusable splits for one-tap entry.
+                      </span>
+                    ) : (
+                      splitPresets.map((preset) => (
+                        <div
+                          key={preset.id}
+                          className="inline-flex items-center rounded-md border border-slate-200 bg-white text-xs text-slate-700"
+                        >
+                          <button
+                            type="button"
+                            data-testid={`apply-preset-${preset.id}`}
+                            onClick={() => {
+                              const draft = buildAppliedPresetDraft(preset, friends);
+                              setParticipantIds(draft.participantIds);
+                              setSplitMode(draft.splitMode);
+                              setWeightInputs(draft.weightInputs);
+                              setPercentageInputs(draft.percentageInputs);
+                              if (draft.category) setCategory(draft.category);
+                              setPresetNotice(`Applied "${preset.name}"`);
+                              setError(null);
+                              setTimeout(() => setPresetNotice(null), 2000);
+                            }}
+                            className="px-2 py-1 font-medium hover:bg-blue-50 hover:text-blue-700 rounded-l-md transition-colors whitespace-nowrap"
+                            title={formatSplitPresetSummary(preset, friends)}
+                          >
+                            {preset.name}
+                          </button>
+                          {onDeleteSplitPreset && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteSplitPreset(preset.id)}
+                              aria-label={`Remove preset '${preset.name}'`}
+                              data-testid={`delete-preset-${preset.id}`}
+                              className="px-1 py-1 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-r-md border-l border-slate-100"
+                            >
+                              <X className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {onSaveSplitPreset &&
+                    splitPresets.length < MAX_SPLIT_PRESETS &&
+                    (splitMode === 'equal' ||
+                      splitMode === 'weighted' ||
+                      splitMode === 'percentage') &&
+                    participantIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSavePreset((prev) => !prev);
+                          setPresetNameDraft('');
+                        }}
+                        data-testid="toggle-save-preset"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline whitespace-nowrap"
+                      >
+                        <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{showSavePreset ? 'Cancel' : 'Save split'}</span>
+                      </button>
+                    )}
+                </div>
+
+                {showSavePreset && onSaveSplitPreset && (
+                  <div className="mt-2 flex items-center gap-2 border-t border-slate-200/70 pt-2">
+                    <input
+                      type="text"
+                      value={presetNameDraft}
+                      onChange={(e) => setPresetNameDraft(e.target.value)}
+                      placeholder="Preset name (e.g. Couples 2:1)"
+                      maxLength={40}
+                      data-testid="save-preset-name-input"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const name = sanitizePresetName(presetNameDraft);
+                          if (!name) return;
+                          const weights: Record<string, number> = {};
+                          const pcts: Record<string, number> = {};
+                          if (splitMode === 'weighted') {
+                            for (const pid of participantIds) {
+                              weights[pid] = parseSplitWeight(weightInputs[pid] ?? '1') ?? 1;
+                            }
+                          }
+                          if (splitMode === 'percentage') {
+                            for (const pid of participantIds) {
+                              pcts[pid] = parseSplitPercentage(percentageInputs[pid] ?? '0') ?? 0;
+                            }
+                          }
+                          onSaveSplitPreset({
+                            name,
+                            participantIds,
+                            splitMode:
+                              splitMode === 'weighted' || splitMode === 'percentage'
+                                ? splitMode
+                                : 'equal',
+                            ...(splitMode === 'weighted' ? { splitWeights: weights } : {}),
+                            ...(splitMode === 'percentage' ? { splitPercentages: pcts } : {}),
+                          });
+                          setShowSavePreset(false);
+                          setPresetNameDraft('');
+                          setPresetNotice(`Saved "${name}"`);
+                          setTimeout(() => setPresetNotice(null), 2000);
+                        }
+                      }}
+                      className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                    <button
+                      type="button"
+                      disabled={!sanitizePresetName(presetNameDraft)}
+                      data-testid="save-preset-confirm"
+                      onClick={() => {
+                        const name = sanitizePresetName(presetNameDraft);
+                        if (!name) return;
+                        const weights: Record<string, number> = {};
+                        const pcts: Record<string, number> = {};
+                        if (splitMode === 'weighted') {
+                          for (const pid of participantIds) {
+                            weights[pid] = parseSplitWeight(weightInputs[pid] ?? '1') ?? 1;
+                          }
+                        }
+                        if (splitMode === 'percentage') {
+                          for (const pid of participantIds) {
+                            pcts[pid] = parseSplitPercentage(percentageInputs[pid] ?? '0') ?? 0;
+                          }
+                        }
+                        onSaveSplitPreset({
+                          name,
+                          participantIds,
+                          splitMode:
+                            splitMode === 'weighted' || splitMode === 'percentage'
+                              ? splitMode
+                              : 'equal',
+                          ...(splitMode === 'weighted' ? { splitWeights: weights } : {}),
+                          ...(splitMode === 'percentage' ? { splitPercentages: pcts } : {}),
+                        });
+                        setShowSavePreset(false);
+                        setPresetNameDraft('');
+                        setPresetNotice(`Saved "${name}"`);
+                        setTimeout(() => setPresetNotice(null), 2000);
+                      }}
+                      className="rounded-md bg-blue-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+
+                {presetNotice && (
+                  <p className="mt-1.5 text-xs font-medium text-emerald-700" role="status">
+                    {presetNotice}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <span className="text-xs font-medium text-slate-700">

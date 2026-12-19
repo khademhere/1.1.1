@@ -332,6 +332,21 @@ export function createDemoTrip(): TripState {
       { id: 'f-noah', name: 'Noah' },
     ],
     recurringExpenses,
+    splitPresets: [
+      {
+        id: 'preset-all-equal',
+        name: 'All 4 Equal',
+        participantIds: ['f-maya', 'f-liam', 'f-priya', 'f-noah'],
+        splitMode: 'equal',
+      },
+      {
+        id: 'preset-trio-no-noah',
+        name: 'Kyoto Trio (no Noah)',
+        category: 'meals',
+        participantIds: ['f-maya', 'f-liam', 'f-priya'],
+        splitMode: 'equal',
+      },
+    ],
     checklist,
     milestones,
     memoryPhotos: [],
