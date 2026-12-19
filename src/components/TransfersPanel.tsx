@@ -1,8 +1,16 @@
-import { ArrowRight, Check, CheckCircle2, Copy, QrCode } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  MessageSquareText,
+  QrCode,
+} from 'lucide-react';
 import { useState } from 'react';
 import type { CurrencyCode, Friend, Transfer } from '../types/trip';
 import { formatMinorUnits } from '../utils/currency';
 import {
+  buildPaymentReminderMessage,
   formatCompactHandlesSummary,
   hasAnyPaymentHandle,
 } from '../utils/paymentLinks';
@@ -10,6 +18,7 @@ import {
 interface TransfersPanelProps {
   transfers: Transfer[];
   friends?: Friend[];
+  tripName?: string;
   hasExpenses: boolean;
   currency: CurrencyCode;
   summaryText: string;
@@ -20,6 +29,7 @@ interface TransfersPanelProps {
 export function TransfersPanel({
   transfers,
   friends = [],
+  tripName,
   hasExpenses,
   currency,
   summaryText,
@@ -27,6 +37,7 @@ export function TransfersPanel({
   onOpenPayQr,
 }: TransfersPanelProps) {
   const [copied, setCopied] = useState(false);
+  const [copiedReminderId, setCopiedReminderId] = useState<string | null>(null);
 
   const handleCopySummary = async () => {
     try {
@@ -36,6 +47,27 @@ export function TransfersPanel({
     } catch {
       // Clipboard may be unavailable in restricted contexts; ignore silently
     }
+  };
+
+  const handleCopyReminder = async (tx: Transfer, recipient?: Friend) => {
+    const message = buildPaymentReminderMessage({
+      fromName: tx.fromName,
+      toName: tx.toName,
+      amountMinor: tx.amountMinor,
+      currency,
+      tripName,
+      recipient,
+      formatAmount: formatMinorUnits,
+    });
+    try {
+      await navigator.clipboard.writeText(message);
+    } catch {
+      // Clipboard may be restricted in headless contexts; still show feedback state
+    }
+    setCopiedReminderId(tx.id);
+    setTimeout(() => {
+      setCopiedReminderId((curr) => (curr === tx.id ? null : curr));
+    }, 2200);
   };
 
   return (
@@ -97,10 +129,11 @@ export function TransfersPanel({
             const recipient = friends.find((f) => f.id === tx.toId);
             const hasHandles = hasAnyPaymentHandle(recipient);
             const handleHint = hasHandles ? formatCompactHandlesSummary(recipient) : '';
+            const reminderCopied = copiedReminderId === tx.id;
             return (
               <li
                 key={tx.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5"
+                className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-2 text-sm">
@@ -115,10 +148,34 @@ export function TransfersPanel({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   <span className="font-mono text-sm font-semibold text-blue-700 tabular-nums mr-1">
                     {formatMinorUnits(tx.amountMinor, currency)}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyReminder(tx, recipient)}
+                    data-testid={`copy-reminder-${tx.fromId}-${tx.toId}`}
+                    aria-label={`Copy payment reminder for ${tx.fromName} to pay ${tx.toName} ${formatMinorUnits(tx.amountMinor, currency)}`}
+                    title="Copy friendly payment reminder message"
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      reminderCopied
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    {reminderCopied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Remind</span>
+                      </>
+                    )}
+                  </button>
                   {onOpenPayQr && hasHandles && (
                     <button
                       type="button"

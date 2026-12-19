@@ -257,3 +257,27 @@ export function buildPaymentLinksForTransfer(input: {
 
   return links;
 }
+
+export function buildPaymentReminderMessage(input: {
+  fromName: string;
+  toName: string;
+  amountMinor: number;
+  currency: CurrencyCode;
+  tripName?: string;
+  recipient?: Pick<Friend, 'name' | 'paymentHandles'> | null;
+  formatAmount: (minor: number, currency: CurrencyCode) => string;
+}): string {
+  const { fromName, toName, amountMinor, currency, tripName, recipient, formatAmount } = input;
+  const amountLabel = formatAmount(amountMinor, currency);
+  const safeTrip = tripName?.trim();
+  const intro = safeTrip
+    ? `Hey ${fromName} — for our ${safeTrip}, your balance to settle is ${amountLabel} to ${toName}.`
+    : `Hey ${fromName} — your balance to settle is ${amountLabel} to ${toName}.`;
+
+  const handleSummary = formatCompactHandlesSummary(recipient);
+  if (handleSummary) {
+    return `${intro} You can send it via ${handleSummary}. Thanks!`;
+  }
+  return `${intro} Let me know once you send it and I'll mark it settled!`;
+}
+

@@ -83,7 +83,7 @@ import {
   computeChecklistStats,
   unassignDeletedFriendFromChecklist,
 } from './utils/checklist';
-import { sanitizeBudgetLimitMinor } from './utils/budget';
+import { sanitizeBudgetLimitMinor, sanitizeCategoryBudgets } from './utils/budget';
 import { formatMinorUnits } from './utils/currency';
 import {
   normalizeMemoryPhotos,
@@ -103,6 +103,7 @@ import {
 } from './utils/comments';
 import { buildCsvFilename, buildExpensesCsv } from './utils/csv';
 import type { ParsedQuickExpense } from './utils/quickExpense';
+import { buildDuplicatedExpenseData } from './utils/receiptSorting';
 import {
   deriveDefaultTripDates,
   isValidTripDate,
@@ -119,7 +120,7 @@ import {
   type DailySpendBaseline,
 } from './utils/settlement';
 import { buildSettlementDescription } from './utils/settlementProof';
-import { collectTripTags, normalizeTagList } from './utils/tags';
+import { addTagToList, collectTripTags, normalizeTagList } from './utils/tags';
 import { parseInviteInput } from './utils/cloudInvite';
 import { computeTravelerSpendStats } from './utils/travelerStats';
 import {
@@ -957,6 +958,97 @@ export default function App() {
     }
   };
 
+  const handleDuplicateExpense = (expense: Expense) => {
+    if (expense.isSettlement || expense.recurringId) return;
+    handleSaveExpense(buildDuplicatedExpenseData(expense, todayStr));
+  };
+
+  const handleBulkTagExpenses = (expenseIds: string[], rawTag: string) => {
+    const idSet = new Set(expenseIds);
+    const updatedExpenses: Expense[] = [];
+    const nextExpenses = trip.expenses.map((exp) => {
+      if (!idSet.has(exp.id) || exp.isSettlement || exp.recurringId) return exp;
+      const merged = addTagToList(exp.tags, rawTag);
+      const nextExp: Expense = {
+        ...exp,
+        tags: merged.length > 0 ? merged : undefined,
+      };
+      updatedExpenses.push(nextExp);
+      return nextExp;
+    });
+
+    if (updatedExpenses.length === 0) return;
+
+    const { activityLog } = buildActivityAppend(trip, {
+      kind: 'expense-edited',
+      summary: `Tagged ${updatedExpenses.length} ${updatedExpenses.length === 1 ? 'receipt' : 'receipts'} with #${rawTag.trim().replace(/^#+/, '')}`,
+    });
+
+    const nextTrip: TripState = {
+      ...trip,
+      expenses: nextExpenses,
+      activityLog,
+    };
+
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+
+    if (activeCloudTripId && user) {
+      for (const exp of updatedExpenses) {
+        void syncCloudExpenseSave(activeCloudTripId, user.uid, exp, false).catch((err) =>
+          console.error('Failed to sync bulk tag update:', err),
+        );
+      }
+      syncMetadataForCloud(nextTrip);
+    }
+  };
+
+  const handleBulkDeleteExpenses = (expenseIds: string[]) => {
+    const idSet = new Set(expenseIds);
+    const targets = trip.expenses.filter(
+      (exp) => idSet.has(exp.id) && !exp.isSettlement && !exp.recurringId,
+    );
+    if (targets.length === 0) return;
+
+    const singleTarget = targets.length === 1 ? targets[0] : null;
+    const { entry, activityLog } = buildActivityAppend(trip, {
+      kind: 'expense-deleted',
+      summary: singleTarget
+        ? `Deleted receipt "${singleTarget.description}"`
+        : `Deleted ${targets.length} receipts`,
+      detail: `${formatMinorUnits(
+        targets.reduce((sum, item) => sum + item.amountMinor, 0),
+        trip.currency,
+      )} total`,
+      undoPayload: singleTarget
+        ? {
+            kind: 'restore-deleted-expense',
+            expense: sanitizeExpenseForUndoSnapshot(singleTarget),
+          }
+        : undefined,
+    });
+
+    const removedIds = new Set(targets.map((t) => t.id));
+    const nextTrip: TripState = {
+      ...trip,
+      expenses: trip.expenses.filter((exp) => !removedIds.has(exp.id)),
+      activityLog,
+    };
+
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    if (singleTarget) {
+      showUndoToast(entry);
+    }
+
+    if (activeCloudTripId) {
+      for (const item of targets) {
+        void syncCloudExpenseDelete(activeCloudTripId, item.id).catch((err) =>
+          console.error('Failed to sync bulk expense delete:', err),
+        );
+      }
+      syncMetadataForCloud(nextTrip);
+    }
+  };
+
   const handleClaimFriend = (
     friendId: string,
   ): { ok: boolean; error?: string } => {
@@ -1508,6 +1600,7 @@ export default function App() {
       startDate: prev.startDate,
       endDate: prev.endDate,
       budgetLimitMinor: prev.budgetLimitMinor,
+      categoryBudgets: prev.categoryBudgets,
     },
   });
 
@@ -1549,18 +1642,25 @@ export default function App() {
     syncMetadataForCloud(nextTrip);
   };
 
-  const handleUpdateBudgetLimit = (limitMinor?: number) => {
+  const handleUpdateBudgetLimit = (
+    limitMinor?: number,
+    nextCategoryBudgets?: Partial<Record<Expense['category'], number>>,
+  ) => {
     const sanitized = sanitizeBudgetLimitMinor(limitMinor);
+    const sanitizedCategories = sanitizeCategoryBudgets(nextCategoryBudgets);
     const { entry, activityLog } = buildActivityAppend(trip, {
       kind: 'trip-updated',
       summary: sanitized
         ? `Set budget target to ${formatMinorUnits(sanitized, trip.currency)}`
-        : 'Cleared trip budget target',
+        : sanitizedCategories
+          ? 'Updated category budget caps'
+          : 'Cleared trip budget targets',
       undoPayload: buildTripSnapshotPayload(trip),
     });
     const nextTrip: TripState = {
       ...trip,
       budgetLimitMinor: sanitized,
+      categoryBudgets: sanitizedCategories,
       activityLog,
     };
     setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
@@ -1672,6 +1772,7 @@ export default function App() {
         startDate: prevMeta.startDate,
         endDate: prevMeta.endDate,
         budgetLimitMinor: prevMeta.budgetLimitMinor,
+        categoryBudgets: prevMeta.categoryBudgets,
         expenses: syncRecurringExpenses(
           trip.expenses,
           trip.recurringExpenses ?? [],
@@ -1839,6 +1940,9 @@ export default function App() {
           startDate={tripDates.startDate}
           endDate={tripDates.endDate}
           budgetLimitMinor={trip.budgetLimitMinor}
+          categoryBudgets={trip.categoryBudgets}
+          categoryBreakdown={categoryBreakdown}
+          todayIso={todayStr}
           friendCount={trip.friends.length}
           friends={trip.friends}
           myFriendId={myFriendId}
@@ -2041,6 +2145,9 @@ export default function App() {
                   onOpenScanExpense={handleOpenScanExpense}
                   onEditExpense={handleEditExpense}
                   onDeleteExpense={handleDeleteExpense}
+                  onDuplicateExpense={handleDuplicateExpense}
+                  onBulkTagExpenses={handleBulkTagExpenses}
+                  onBulkDeleteExpenses={handleBulkDeleteExpenses}
                   onUpdateExpenseTags={handleUpdateExpenseTags}
                   onAddComment={handleAddComment}
                   onDeleteComment={handleDeleteComment}
@@ -2054,6 +2161,7 @@ export default function App() {
                 <TransfersPanel
                   transfers={transfers}
                   friends={trip.friends}
+                  tripName={trip.tripName}
                   hasExpenses={tripReceiptCount > 0}
                   currency={trip.currency}
                   summaryText={summaryText}

@@ -78,6 +78,7 @@ service cloud.firestore {
           'startDate',
           'endDate',
           'budgetLimitMinor',
+          'categoryBudgets',
           'inviteCode',
           'lastJoinInviteCode',
           'friends',
@@ -104,6 +105,14 @@ service cloud.firestore {
         && isValidInviteCode(data.inviteCode)
         && (!('lastJoinInviteCode' in data) || isValidInviteCode(data.lastJoinInviteCode))
         && (!('budgetLimitMinor' in data) || (data.budgetLimitMinor is int && data.budgetLimitMinor > 0 && data.budgetLimitMinor <= 1000000000))
+        && (!('categoryBudgets' in data) || (
+          data.categoryBudgets is map
+          && data.categoryBudgets.keys().hasOnly(['lodging', 'meals', 'transit', 'other'])
+          && (!('lodging' in data.categoryBudgets) || (data.categoryBudgets.lodging is int && data.categoryBudgets.lodging > 0 && data.categoryBudgets.lodging <= 1000000000))
+          && (!('meals' in data.categoryBudgets) || (data.categoryBudgets.meals is int && data.categoryBudgets.meals > 0 && data.categoryBudgets.meals <= 1000000000))
+          && (!('transit' in data.categoryBudgets) || (data.categoryBudgets.transit is int && data.categoryBudgets.transit > 0 && data.categoryBudgets.transit <= 1000000000))
+          && (!('other' in data.categoryBudgets) || (data.categoryBudgets.other is int && data.categoryBudgets.other > 0 && data.categoryBudgets.other <= 1000000000))
+        ))
         && data.friends is list
         && data.friends.size() >= 1
         && data.friends.size() <= 25
@@ -286,6 +295,7 @@ service cloud.firestore {
             'startDate',
             'endDate',
             'budgetLimitMinor',
+            'categoryBudgets',
             'friends',
             'recurringExpenses',
             'checklist',

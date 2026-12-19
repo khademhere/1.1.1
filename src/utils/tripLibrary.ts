@@ -5,7 +5,7 @@ import type {
   TripLibraryState,
   TripState,
 } from '../types/trip';
-import { sanitizeBudgetLimitMinor } from './budget';
+import { sanitizeBudgetLimitMinor, sanitizeCategoryBudgets } from './budget';
 import { CURRENCIES } from './currency';
 import { normalizeMemoryPhotos } from './memoryPhotos';
 import { normalizeFriendPaymentHandles } from './paymentLinks';
@@ -117,6 +117,7 @@ export function normalizeTripState(
   const memberProfiles = normalizeMemberProfiles(rawTrip.memberProfiles, safeFriends);
   const activityLog = normalizeActivityLog(rawTrip.activityLog);
   const budgetLimitMinor = sanitizeBudgetLimitMinor(rawTrip.budgetLimitMinor);
+  const categoryBudgets = sanitizeCategoryBudgets(rawTrip.categoryBudgets);
 
   return {
     ...rawTrip,
@@ -126,6 +127,7 @@ export function normalizeTripState(
     startDate,
     endDate,
     budgetLimitMinor,
+    categoryBudgets,
     recurringExpenses,
     checklist,
     milestones,

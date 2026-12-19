@@ -3,6 +3,8 @@ import {
   Camera,
   CarFront,
   Check,
+  CheckSquare,
+  Copy,
   Download,
   FilePlus2,
   FileText,
@@ -12,6 +14,7 @@ import {
   Receipt,
   Repeat,
   Search,
+  Square,
   Tag,
   Trash2,
   Utensils,
@@ -45,6 +48,11 @@ import {
   formatPercentageSummary,
   formatWeightedSummary,
 } from '../utils/weightedSplit';
+import {
+  RECEIPT_SORT_LABELS,
+  sortTripExpenses,
+  type ReceiptSortOption,
+} from '../utils/receiptSorting';
 import { buildProofDownloadFilename } from '../utils/settlementProof';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { DailySpendBarChart } from './DailySpendBarChart';
@@ -62,6 +70,9 @@ interface ReceiptsSectionProps {
   onOpenScanExpense: () => void;
   onEditExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
+  onDuplicateExpense?: (expense: Expense) => void;
+  onBulkTagExpenses?: (expenseIds: string[], tag: string) => void;
+  onBulkDeleteExpenses?: (expenseIds: string[]) => void;
   onUpdateExpenseTags?: (expenseId: string, tags: string[]) => void;
   onAddComment: (expenseId: string, authorId: string, body: string) => void;
   onDeleteComment: (expenseId: string, commentId: string) => void;
@@ -89,6 +100,9 @@ export function ReceiptsSection({
   onOpenScanExpense,
   onEditExpense,
   onDeleteExpense,
+  onDuplicateExpense,
+  onBulkTagExpenses,
+  onBulkDeleteExpenses,
   onUpdateExpenseTags,
   onAddComment,
   onDeleteComment,
@@ -100,6 +114,10 @@ export function ReceiptsSection({
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortOption, setSortOption] = useState<ReceiptSortOption>('date-desc');
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [bulkTagDraft, setBulkTagDraft] = useState('');
   const [exported, setExported] = useState(false);
   const [expandedCommentIds, setExpandedCommentIds] = useState<Record<string, boolean>>({});
   const [expandedItemizedIds, setExpandedItemizedIds] = useState<Record<string, boolean>>({});
@@ -216,9 +234,69 @@ export function ReceiptsSection({
       searchQuery,
       tagFilter,
     );
-    if (!selectedDate) return base;
-    return base.filter((exp) => exp.date === selectedDate);
-  }, [tripExpenses, friends, categoryFilter, searchQuery, tagFilter, selectedDate]);
+    const dateScoped = selectedDate
+      ? base.filter((exp) => exp.date === selectedDate)
+      : base;
+    return sortTripExpenses(dateScoped, sortOption, friendMap);
+  }, [tripExpenses, friends, categoryFilter, searchQuery, tagFilter, selectedDate, sortOption, friendMap]);
+
+  const selectableVisible = useMemo(
+    () => filteredExpenses.filter((e) => !e.recurringId),
+    [filteredExpenses],
+  );
+
+  const selectedExpenseList = useMemo(
+    () => tripExpenses.filter((e) => !e.recurringId && selectedIds[e.id]),
+    [tripExpenses, selectedIds],
+  );
+
+  const selectedTotalMinor = useMemo(
+    () => selectedExpenseList.reduce((sum, e) => sum + e.amountMinor, 0),
+    [selectedExpenseList],
+  );
+
+  const allVisibleSelected =
+    selectableVisible.length > 0 &&
+    selectableVisible.every((e) => Boolean(selectedIds[e.id]));
+
+  const toggleSelectReceipt = (expenseId: string) => {
+    setSelectedIds((prev) => ({
+      ...prev,
+      [expenseId]: !prev[expenseId],
+    }));
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => {
+        const next = { ...prev };
+        for (const e of selectableVisible) {
+          delete next[e.id];
+        }
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = { ...prev };
+        for (const e of selectableVisible) {
+          next[e.id] = true;
+        }
+        return next;
+      });
+    }
+  };
+
+  const clearBulkSelection = () => {
+    setSelectedIds({});
+    setBulkTagDraft('');
+    setBulkMode(false);
+  };
+
+  useEffect(() => {
+    if (tripExpenses.length === 0) {
+      clearBulkSelection();
+    }
+  }, [tripExpenses.length]);
 
   const totalTripSpend = useMemo(
     () => tripExpenses.reduce((sum, e) => sum + e.amountMinor, 0),
@@ -449,9 +527,9 @@ export function ReceiptsSection({
 
           {/* Filter & Search Toolbar (only shown when receipts exist) */}
           {tripExpenses.length > 0 && (
-            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-4 flex flex-col gap-2.5">
               <div
-                className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1"
+                className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1"
                 role="group"
                 aria-label="Filter receipts by category"
               >
@@ -476,22 +554,151 @@ export function ReceiptsSection({
                 })}
               </div>
 
-              <div className="relative w-full sm:w-60">
-                <label htmlFor="receipt-search" className="sr-only">
-                  Search receipts
+              <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                <div className="relative min-w-0 flex-1 basis-48 sm:basis-auto">
+                  <label htmlFor="receipt-search" className="sr-only">
+                    Search receipts
+                  </label>
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="receipt-search"
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search receipts or #tags..."
+                    className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                </div>
+
+                <label htmlFor="receipt-sort" className="sr-only">
+                  Sort receipts
                 </label>
-                <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-                  aria-hidden="true"
-                />
-                <input
-                  id="receipt-search"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search receipts or #tags..."
-                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
+                <select
+                  id="receipt-sort"
+                  data-testid="receipt-sort-select"
+                  value={sortOption}
+                  onChange={(e) => setSortOption(e.target.value as ReceiptSortOption)}
+                  className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                >
+                  {(Object.keys(RECEIPT_SORT_LABELS) as ReceiptSortOption[]).map((opt) => (
+                    <option key={opt} value={opt}>
+                      {RECEIPT_SORT_LABELS[opt]}
+                    </option>
+                  ))}
+                </select>
+
+                {(onBulkTagExpenses || onBulkDeleteExpenses) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (bulkMode) {
+                        clearBulkSelection();
+                      } else {
+                        setBulkMode(true);
+                      }
+                    }}
+                    aria-pressed={bulkMode}
+                    data-testid="toggle-bulk-select"
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      bulkMode
+                        ? 'border-blue-200 bg-blue-50 text-blue-800'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{bulkMode ? 'Done' : 'Select'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Inline Bulk Selection Bar */}
+          {bulkMode && selectableVisible.length > 0 && (
+            <div
+              data-testid="bulk-action-bar"
+              className="mt-3 flex flex-col gap-2.5 rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <button
+                  type="button"
+                  onClick={toggleSelectAllVisible}
+                  data-testid="bulk-select-all"
+                  className="inline-flex items-center gap-1.5 font-medium text-blue-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                >
+                  {allVisibleSelected ? (
+                    <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{allVisibleSelected ? 'Clear all' : `Select all (${selectableVisible.length})`}</span>
+                </button>
+                <span aria-hidden="true" className="text-blue-200">
+                  |
+                </span>
+                <span className="font-mono text-slate-700 tabular-nums">
+                  <strong className="text-slate-900">{selectedExpenseList.length}</strong> selected
+                  {selectedExpenseList.length > 0 && (
+                    <span> · {formatMinorUnits(selectedTotalMinor, currency)}</span>
+                  )}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onBulkTagExpenses && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const tag = bulkTagDraft.trim();
+                      if (!tag || selectedExpenseList.length === 0) return;
+                      onBulkTagExpenses(
+                        selectedExpenseList.map((item) => item.id),
+                        tag,
+                      );
+                      setBulkTagDraft('');
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={bulkTagDraft}
+                      onChange={(e) => setBulkTagDraft(e.target.value)}
+                      placeholder="Add #tag..."
+                      maxLength={32}
+                      data-testid="bulk-tag-input"
+                      aria-label="Tag to apply to selected receipts"
+                      className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                    <button
+                      type="submit"
+                      disabled={selectedExpenseList.length === 0 || !bulkTagDraft.trim()}
+                      data-testid="bulk-tag-apply"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    >
+                      Tag
+                    </button>
+                  </form>
+                )}
+
+                {onBulkDeleteExpenses && (
+                  <button
+                    type="button"
+                    disabled={selectedExpenseList.length === 0}
+                    data-testid="bulk-delete-button"
+                    onClick={() => {
+                      if (selectedExpenseList.length === 0) return;
+                      onBulkDeleteExpenses(selectedExpenseList.map((item) => item.id));
+                      clearBulkSelection();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Delete</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -554,7 +761,23 @@ export function ReceiptsSection({
                   className="group px-5 py-4 transition-colors hover:bg-slate-50/70"
                 >
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 items-start gap-3.5">
+                    <div className="flex min-w-0 items-start gap-3">
+                      {bulkMode && !exp.recurringId && (
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectReceipt(exp.id)}
+                          aria-pressed={Boolean(selectedIds[exp.id])}
+                          aria-label={`Select '${exp.description}'`}
+                          data-testid={`select-receipt-${exp.id}`}
+                          className={`mt-2 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                            selectedIds[exp.id]
+                              ? 'border-blue-700 bg-blue-700 text-white'
+                              : 'border-slate-300 bg-white text-transparent hover:border-blue-500'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                       {exp.photoDataUrl ? (
                         <button
                           type="button"
@@ -722,6 +945,18 @@ export function ReceiptsSection({
                             <span className="tabular-nums">{commentCount}</span>
                           )}
                         </button>
+                        {onDuplicateExpense && !exp.recurringId && (
+                          <button
+                            type="button"
+                            onClick={() => onDuplicateExpense(exp)}
+                            aria-label={`Duplicate '${exp.description}'`}
+                            title="Duplicate receipt"
+                            data-testid={`duplicate-receipt-${exp.id}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                          >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onEditExpense(exp)}

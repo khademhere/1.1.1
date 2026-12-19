@@ -83,6 +83,10 @@
           "type": "integer",
           "description": "Optional total spending cap in base currency minor units."
         },
+        "categoryBudgets": {
+          "type": "object",
+          "description": "Optional per-category spending caps (lodging, meals, transit, other) in base currency minor units."
+        },
         "inviteCode": {
           "type": "string",
           "description": "Active shareable trip invite code.",

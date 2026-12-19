@@ -182,7 +182,12 @@ export type TripUndoPayload =
       kind: 'restore-trip-snapshot';
       previousMeta: Pick<
         TripState,
-        'tripName' | 'currency' | 'startDate' | 'endDate' | 'budgetLimitMinor'
+        | 'tripName'
+        | 'currency'
+        | 'startDate'
+        | 'endDate'
+        | 'budgetLimitMinor'
+        | 'categoryBudgets'
       >;
     };
 
@@ -205,6 +210,7 @@ export interface TripState {
   startDate?: string; // YYYY-MM-DD inclusive trip start
   endDate?: string; // YYYY-MM-DD inclusive trip end
   budgetLimitMinor?: number; // Optional total group spending cap in base currency minor units
+  categoryBudgets?: Partial<Record<ExpenseCategory, number>>; // Optional per-category spending caps in minor units
   friends: Friend[];
   expenses: Expense[];
   recurringExpenses?: RecurringExpense[];

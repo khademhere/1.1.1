@@ -17,7 +17,7 @@ export function UndoToast({ entry, onUndo, onDismiss }: UndoToastProps) {
       role="status"
       aria-live="polite"
       data-testid="undo-toast"
-      className="fixed bottom-5 right-5 z-40 flex max-w-md items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-lg print:hidden"
+      className="fixed bottom-4 left-4 right-4 z-40 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:w-full sm:max-w-md print:hidden"
     >
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-slate-900">

@@ -319,6 +319,12 @@ export function createDemoTrip(): TripState {
     startDate,
     endDate,
     budgetLimitMinor: 240000,
+    categoryBudgets: {
+      lodging: 130000,
+      meals: 35000,
+      transit: 55000,
+      other: 20000,
+    },
     friends: [
       { id: 'f-maya', name: 'Maya' },
       { id: 'f-liam', name: 'Liam' },

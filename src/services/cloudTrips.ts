@@ -45,6 +45,7 @@ import {
   parseInviteInput,
   stripUndefinedDeep,
 } from '../utils/cloudInvite';
+import { sanitizeCategoryBudgets } from '../utils/budget';
 import { normalizeFriendPaymentHandles } from '../utils/paymentLinks';
 import { normalizePaidBySharesMinor } from '../utils/settlement';
 import { normalizeTripState } from '../utils/tripLibrary';
@@ -112,6 +113,7 @@ function buildTripMetaDocFields(trip: TripState) {
       typeof normalized.budgetLimitMinor === 'number' && normalized.budgetLimitMinor > 0
         ? Math.round(normalized.budgetLimitMinor)
         : undefined,
+    categoryBudgets: sanitizeCategoryBudgets(normalized.categoryBudgets),
     friends,
     recurringExpenses: (normalized.recurringExpenses ?? []).slice(
       0,
@@ -368,6 +370,7 @@ export function subscribeToUserCloudTrips(
             typeof data.budgetLimitMinor === 'number'
               ? data.budgetLimitMinor
               : undefined,
+          categoryBudgets: sanitizeCategoryBudgets(data.categoryBudgets),
           friends: Array.isArray(data.friends) ? data.friends : [],
           expenses: [],
           recurringExpenses: Array.isArray(data.recurringExpenses)
@@ -550,6 +553,8 @@ export async function syncCloudTripMetadata(
       endDate: meta.endDate,
       budgetLimitMinor:
         meta.budgetLimitMinor !== undefined ? meta.budgetLimitMinor : deleteField(),
+      categoryBudgets:
+        meta.categoryBudgets !== undefined ? meta.categoryBudgets : deleteField(),
       friends: meta.friends,
       recurringExpenses: meta.recurringExpenses ?? [],
       checklist: meta.checklist ?? [],

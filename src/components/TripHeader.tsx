@@ -4,7 +4,9 @@ import {
   ArrowLeftRight,
   Calendar,
   Check,
+  ChevronDown,
   Cloud,
+  Gauge,
   Layers,
   Minus,
   Pencil,
@@ -13,10 +15,18 @@ import {
   TrendingUp,
   UserCheck,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { CurrencyCode, Friend, TripLibraryEntry } from '../types/trip';
+import { useEffect, useMemo, useState } from 'react';
+import type {
+  CategorySummary,
+  CurrencyCode,
+  ExpenseCategory,
+  Friend,
+  TripLibraryEntry,
+} from '../types/trip';
 import {
+  computeBudgetPace,
   computeBudgetStatus,
+  computeCategoryBudgetStatuses,
   formatBudgetPercent,
   getBudgetAlertCopy,
 } from '../utils/budget';
@@ -32,7 +42,7 @@ import {
   formatTripDateRange,
   isValidTripDate,
 } from '../utils/recurring';
-import type { SpendingTrend } from '../utils/settlement';
+import { CATEGORY_LABELS, CATEGORY_ORDER, type SpendingTrend } from '../utils/settlement';
 
 interface TripHeaderProps {
   tripName: string;
@@ -40,6 +50,9 @@ interface TripHeaderProps {
   startDate: string;
   endDate: string;
   budgetLimitMinor?: number;
+  categoryBudgets?: Partial<Record<ExpenseCategory, number>>;
+  categoryBreakdown: CategorySummary[];
+  todayIso: string;
   friendCount: number;
   receiptCount: number;
   totalSpendMinor: number;
@@ -59,7 +72,10 @@ interface TripHeaderProps {
   onClaimFriend: (friendId: string) => { ok: boolean; error?: string };
   onUpdateTripName: (name: string) => void;
   onUpdateTripDates: (startDate: string, endDate: string) => void;
-  onUpdateBudgetLimit: (limitMinor?: number) => void;
+  onUpdateBudgetLimit: (
+    limitMinor?: number,
+    categoryBudgets?: Partial<Record<ExpenseCategory, number>>,
+  ) => void;
   onChangeCurrency: (currency: CurrencyCode) => void;
   onOpenConverter: () => void;
 }
@@ -70,6 +86,9 @@ export function TripHeader({
   startDate,
   endDate,
   budgetLimitMinor,
+  categoryBudgets,
+  categoryBreakdown,
+  todayIso,
   friendCount,
   receiptCount,
   totalSpendMinor,
@@ -102,10 +121,28 @@ export function TripHeader({
   const [dateError, setDateError] = useState<string | null>(null);
 
   const [isEditingBudget, setIsEditingBudget] = useState(false);
+  const [showCategoryBudgets, setShowCategoryBudgets] = useState(false);
   const [draftBudget, setDraftBudget] = useState(
     budgetLimitMinor ? formatMinorUnitsInput(budgetLimitMinor, currency) : '',
   );
+  const [draftCategoryBudgets, setDraftCategoryBudgets] = useState<
+    Record<ExpenseCategory, string>
+  >({
+    lodging: '',
+    meals: '',
+    transit: '',
+    other: '',
+  });
   const [budgetError, setBudgetError] = useState<string | null>(null);
+
+  const buildCategoryDrafts = (
+    source?: Partial<Record<ExpenseCategory, number>>,
+  ): Record<ExpenseCategory, string> => ({
+    lodging: source?.lodging ? formatMinorUnitsInput(source.lodging, currency) : '',
+    meals: source?.meals ? formatMinorUnitsInput(source.meals, currency) : '',
+    transit: source?.transit ? formatMinorUnitsInput(source.transit, currency) : '',
+    other: source?.other ? formatMinorUnitsInput(source.other, currency) : '',
+  });
 
   useEffect(() => {
     setDraftTitle(tripName);
@@ -124,8 +161,9 @@ export function TripHeader({
     setDraftBudget(
       budgetLimitMinor ? formatMinorUnitsInput(budgetLimitMinor, currency) : '',
     );
+    setDraftCategoryBudgets(buildCategoryDrafts(categoryBudgets));
     setBudgetError(null);
-  }, [budgetLimitMinor, currency]);
+  }, [budgetLimitMinor, categoryBudgets, currency]);
 
   const avgPerPersonMinor = friendCount > 0 ? Math.round(totalSpendMinor / friendCount) : 0;
   const durationDays = computeTripDurationDays(startDate, endDate);
@@ -133,10 +171,34 @@ export function TripHeader({
   const budgetStatus = computeBudgetStatus(totalSpendMinor, budgetLimitMinor);
   const budgetAlert = getBudgetAlertCopy(budgetStatus, currency);
 
+  const budgetPace = useMemo(
+    () =>
+      computeBudgetPace({
+        spentMinor: totalSpendMinor,
+        limitMinor: budgetLimitMinor,
+        startDate,
+        endDate,
+        todayIso,
+        currency,
+      }),
+    [totalSpendMinor, budgetLimitMinor, startDate, endDate, todayIso, currency],
+  );
+
+  const categoryBudgetStatuses = useMemo(
+    () => computeCategoryBudgetStatuses(categoryBreakdown, categoryBudgets),
+    [categoryBreakdown, categoryBudgets],
+  );
+
+  const activeCategoryBudgetCount = categoryBudgetStatuses.filter((c) => c.hasLimit).length;
+  const categoryAlertCount = categoryBudgetStatuses.filter(
+    (c) => c.level === 'warning' || c.level === 'exceeded',
+  ).length;
+
   const handleOpenBudgetEditor = () => {
     setDraftBudget(
       budgetLimitMinor ? formatMinorUnitsInput(budgetLimitMinor, currency) : '',
     );
+    setDraftCategoryBudgets(buildCategoryDrafts(categoryBudgets));
     setBudgetError(null);
     setIsEditingBudget(true);
   };
@@ -144,25 +206,39 @@ export function TripHeader({
   const handleSaveBudget = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = draftBudget.trim();
-    if (!trimmed) {
-      onUpdateBudgetLimit(undefined);
-      setBudgetError(null);
-      setIsEditingBudget(false);
-      return;
+    let parsedTotal: number | undefined;
+    if (trimmed) {
+      const minor = parseAmountToMinorUnits(trimmed, currency);
+      if (minor === null) {
+        setBudgetError('Enter a positive group spending limit (e.g. 2400).');
+        return;
+      }
+      parsedTotal = minor;
     }
-    const parsedMinor = parseAmountToMinorUnits(trimmed, currency);
-    if (parsedMinor === null) {
-      setBudgetError('Enter a positive spending limit (e.g. 2400).');
-      return;
+
+    const nextCategoryBudgets: Partial<Record<ExpenseCategory, number>> = {};
+    let hasAnyCategory = false;
+    for (const cat of CATEGORY_ORDER) {
+      const catRaw = draftCategoryBudgets[cat]?.trim() ?? '';
+      if (!catRaw) continue;
+      const catMinor = parseAmountToMinorUnits(catRaw, currency);
+      if (catMinor === null) {
+        setBudgetError(`Enter a valid positive limit for ${CATEGORY_LABELS[cat]}.`);
+        return;
+      }
+      nextCategoryBudgets[cat] = catMinor;
+      hasAnyCategory = true;
     }
-    onUpdateBudgetLimit(parsedMinor);
+
+    onUpdateBudgetLimit(parsedTotal, hasAnyCategory ? nextCategoryBudgets : undefined);
     setBudgetError(null);
     setIsEditingBudget(false);
   };
 
   const handleClearBudget = () => {
-    onUpdateBudgetLimit(undefined);
+    onUpdateBudgetLimit(undefined, undefined);
     setDraftBudget('');
+    setDraftCategoryBudgets({ lodging: '', meals: '', transit: '', other: '' });
     setBudgetError(null);
     setIsEditingBudget(false);
   };
@@ -554,15 +630,39 @@ export function TripHeader({
               )}
 
               {!isEditingBudget && (
-                <button
-                  type="button"
-                  onClick={handleOpenBudgetEditor}
-                  data-testid="edit-budget-button"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                >
-                  <Pencil className="h-3 w-3 text-slate-400" aria-hidden="true" />
-                  <span>{budgetStatus.hasLimit ? 'Edit Budget' : 'Set Budget'}</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowCategoryBudgets((prev) => !prev)}
+                    aria-expanded={showCategoryBudgets}
+                    data-testid="category-budgets-toggle"
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      categoryAlertCount > 0
+                        ? 'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100/70'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="tabular-nums">
+                      Categories{activeCategoryBudgetCount > 0 ? ` (${activeCategoryBudgetCount})` : ''}
+                    </span>
+                    <ChevronDown
+                      className={`h-3 w-3 transition-transform duration-150 ${
+                        showCategoryBudgets ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenBudgetEditor}
+                    data-testid="edit-budget-button"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <Pencil className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                    <span>{budgetStatus.hasLimit ? 'Edit Budget' : 'Set Budget'}</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -571,60 +671,89 @@ export function TripHeader({
             <form
               onSubmit={handleSaveBudget}
               data-testid="budget-editor-form"
-              className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5"
+              className="mt-2.5 space-y-3 border-t border-slate-100 pt-2.5"
             >
-              <label
-                htmlFor="trip-budget-input"
-                className="text-xs font-medium text-slate-600"
-              >
-                Spending cap ({CURRENCIES[currency].symbol})
-              </label>
-              <input
-                id="trip-budget-input"
-                data-testid="budget-limit-input"
-                type="text"
-                inputMode="decimal"
-                value={draftBudget}
-                onChange={(e) => {
-                  setDraftBudget(e.target.value);
-                  if (budgetError) setBudgetError(null);
-                }}
-                placeholder={CURRENCIES[currency].decimals === 0 ? '250000' : '2400.00'}
-                autoFocus
-                className="w-36 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-              />
-              <button
-                type="submit"
-                data-testid="save-budget-button"
-                className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-800 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              >
-                <Check className="h-3 w-3" aria-hidden="true" />
-                <span>Save Budget</span>
-              </button>
-              {budgetStatus.hasLimit && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="trip-budget-input"
+                  className="text-xs font-medium text-slate-600"
+                >
+                  Group cap ({CURRENCIES[currency].symbol})
+                </label>
+                <input
+                  id="trip-budget-input"
+                  data-testid="budget-limit-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={draftBudget}
+                  onChange={(e) => {
+                    setDraftBudget(e.target.value);
+                    if (budgetError) setBudgetError(null);
+                  }}
+                  placeholder={CURRENCIES[currency].decimals === 0 ? '250000' : '2400.00'}
+                  autoFocus
+                  className="w-36 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+                <button
+                  type="submit"
+                  data-testid="save-budget-button"
+                  className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-blue-800 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  <span>Save Budget</span>
+                </button>
+                {(budgetStatus.hasLimit || activeCategoryBudgetCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={handleClearBudget}
+                    data-testid="remove-budget-button"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    Clear All
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handleClearBudget}
-                  data-testid="remove-budget-button"
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  onClick={() => {
+                    setIsEditingBudget(false);
+                    setBudgetError(null);
+                  }}
+                  className="rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:text-slate-800 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
-                  Remove Limit
+                  Cancel
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditingBudget(false);
-                  setBudgetError(null);
-                }}
-                className="rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:text-slate-800 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              >
-                Cancel
-              </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {CATEGORY_ORDER.map((cat) => (
+                  <label key={cat} className="space-y-1">
+                    <span className="block text-[11px] font-medium text-slate-500">
+                      {CATEGORY_LABELS[cat]} cap ({CURRENCIES[currency].symbol})
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      data-testid={`category-budget-input-${cat}`}
+                      value={draftCategoryBudgets[cat]}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setDraftCategoryBudgets((prev) => ({
+                          ...prev,
+                          [cat]: value,
+                        }));
+                        if (budgetError) setBudgetError(null);
+                      }}
+                      placeholder="Optional"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                  </label>
+                ))}
+              </div>
+
               {budgetError && (
-                <span role="alert" className="text-xs font-medium text-red-700">
+                <p role="alert" className="text-xs font-medium text-red-700">
                   {budgetError}
-                </span>
+                </p>
               )}
             </form>
           )}
@@ -664,6 +793,100 @@ export function TripHeader({
                 </span>
                 <span>100% ({formatMinorUnits(budgetStatus.limitMinor, currency)})</span>
               </div>
+            </div>
+          )}
+
+          {/* Daily Burn-Rate Pace Row */}
+          <div
+            data-testid="budget-pace-summary"
+            className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600"
+          >
+            <Gauge
+              className={`h-3.5 w-3.5 shrink-0 ${
+                budgetPace.health === 'over'
+                  ? 'text-red-600'
+                  : budgetPace.health === 'ahead'
+                    ? 'text-amber-600'
+                    : budgetPace.health === 'on-track'
+                      ? 'text-emerald-600'
+                      : 'text-slate-400'
+              }`}
+              aria-hidden="true"
+            />
+            <span
+              className={`font-mono font-medium tabular-nums ${
+                budgetPace.health === 'over'
+                  ? 'text-red-700'
+                  : budgetPace.health === 'ahead'
+                    ? 'text-amber-700'
+                    : budgetPace.health === 'on-track'
+                      ? 'text-emerald-700'
+                      : 'text-slate-700'
+              }`}
+            >
+              {budgetPace.headline}
+            </span>
+            <span aria-hidden="true" className="text-slate-300">
+              ·
+            </span>
+            <span className="text-slate-500 tabular-nums">{budgetPace.detail}</span>
+          </div>
+
+          {/* Expandable Per-Category Budget Breakdown */}
+          {showCategoryBudgets && (
+            <div
+              data-testid="category-budgets-panel"
+              className="mt-3 grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 sm:grid-cols-2 lg:grid-cols-4"
+            >
+              {categoryBudgetStatuses.map((cat) => (
+                <div
+                  key={cat.category}
+                  data-testid={`category-budget-card-${cat.category}`}
+                  className="bg-white p-3 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-800">{cat.label}</span>
+                    <span
+                      className={`font-mono font-medium tabular-nums ${
+                        cat.level === 'exceeded'
+                          ? 'text-red-700'
+                          : cat.level === 'warning'
+                            ? 'text-amber-700'
+                            : cat.hasLimit
+                              ? 'text-emerald-700'
+                              : 'text-slate-400'
+                      }`}
+                    >
+                      {cat.hasLimit ? formatBudgetPercent(cat.percentUsed) : 'No cap'}
+                    </span>
+                  </div>
+                  <p className="font-mono text-xs text-slate-600 tabular-nums">
+                    <span className="font-semibold text-slate-900">
+                      {formatMinorUnits(cat.spentMinor, currency)}
+                    </span>
+                    {cat.hasLimit && (
+                      <span className="text-slate-400">
+                        {' '}
+                        / {formatMinorUnits(cat.limitMinor, currency)}
+                      </span>
+                    )}
+                  </p>
+                  {cat.hasLimit && (
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className={`h-full transition-all duration-200 ${
+                          cat.level === 'exceeded'
+                            ? 'bg-red-600'
+                            : cat.level === 'warning'
+                              ? 'bg-amber-500'
+                              : 'bg-blue-600'
+                        }`}
+                        style={{ width: `${cat.barPercent}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>

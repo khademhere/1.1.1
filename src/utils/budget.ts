@@ -1,5 +1,10 @@
-import type { CurrencyCode } from '../types/trip';
-import { formatMinorUnits } from './currency';
+import type {
+  CategorySummary,
+  CurrencyCode,
+  ExpenseCategory,
+} from '../types/trip.ts';
+import { formatMinorUnits } from './currency.ts';
+import { computeTripDurationDays, isValidTripDate } from './recurring.ts';
 
 export type BudgetAlertLevel = 'none' | 'healthy' | 'warning' | 'exceeded';
 
@@ -21,15 +26,76 @@ export interface BudgetAlertCopy {
   detail: string;
 }
 
+export interface CategoryBudgetStatus extends BudgetStatus {
+  category: ExpenseCategory;
+  label: string;
+}
+
+export type BudgetPacePhase = 'upcoming' | 'active' | 'ended';
+export type BudgetPaceHealth = 'no-limit' | 'upcoming' | 'on-track' | 'ahead' | 'over';
+
+export interface BudgetPaceSummary {
+  phase: BudgetPacePhase;
+  health: BudgetPaceHealth;
+  totalDays: number;
+  elapsedDays: number;
+  remainingDays: number;
+  dailyAvgMinor: number;
+  targetDailyMinor: number;
+  projectedTotalMinor: number;
+  projectedDeltaMinor: number;
+  remainingDailyAllowanceMinor: number;
+  headline: string;
+  detail: string;
+}
+
 export const BUDGET_WARNING_PERCENT = 80;
 export const BUDGET_EXCEEDED_PERCENT = 100;
+
+const VALID_BUDGET_CATEGORIES: readonly ExpenseCategory[] = [
+  'lodging',
+  'meals',
+  'transit',
+  'other',
+] as const;
+
+const DEFAULT_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
+  lodging: 'Lodging',
+  meals: 'Meals',
+  transit: 'Transit',
+  other: 'Other',
+};
 
 export function sanitizeBudgetLimitMinor(limitMinor?: number | null): number | undefined {
   if (typeof limitMinor !== 'number' || !Number.isFinite(limitMinor)) {
     return undefined;
   }
   const rounded = Math.round(limitMinor);
-  return rounded > 0 ? rounded : undefined;
+  return rounded > 0 && rounded <= 1_000_000_000 ? rounded : undefined;
+}
+
+export function sanitizeCategoryBudgets(
+  raw: unknown,
+): Partial<Record<ExpenseCategory, number>> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return undefined;
+  }
+  const record = raw as Record<string, unknown>;
+  const cleaned: Partial<Record<ExpenseCategory, number>> = {};
+  let count = 0;
+
+  for (const cat of VALID_BUDGET_CATEGORIES) {
+    const val = record[cat];
+    if (typeof val === 'number') {
+      const sanitized = sanitizeBudgetLimitMinor(val);
+      if (sanitized !== undefined) {
+        cleaned[cat] = sanitized;
+        count += 1;
+      }
+    }
+  }
+
+  return count > 0 ? cleaned : undefined;
 }
 
 export function computeBudgetStatus(
@@ -80,6 +146,30 @@ export function computeBudgetStatus(
   };
 }
 
+export function computeCategoryBudgetStatuses(
+  categoryBreakdown: CategorySummary[],
+  categoryBudgets?: Partial<Record<ExpenseCategory, number>>,
+): CategoryBudgetStatus[] {
+  const spentMap = new Map<ExpenseCategory, { totalMinor: number; label: string }>();
+  for (const row of categoryBreakdown) {
+    spentMap.set(row.category, {
+      totalMinor: row.totalMinor,
+      label: row.label,
+    });
+  }
+
+  return VALID_BUDGET_CATEGORIES.map((category) => {
+    const entry = spentMap.get(category);
+    const limitMinor = categoryBudgets?.[category];
+    const status = computeBudgetStatus(entry?.totalMinor ?? 0, limitMinor);
+    return {
+      category,
+      label: entry?.label ?? DEFAULT_CATEGORY_LABELS[category],
+      ...status,
+    };
+  });
+}
+
 export function formatBudgetPercent(percentUsed: number): string {
   const rounded = Math.round(percentUsed * 10) / 10;
   return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
@@ -120,4 +210,152 @@ export function getBudgetAlertCopy(
   }
 
   return null;
+}
+
+export function computeBudgetPace(input: {
+  spentMinor: number;
+  limitMinor?: number | null;
+  startDate: string;
+  endDate: string;
+  todayIso: string;
+  currency: CurrencyCode;
+}): BudgetPaceSummary {
+  const safeSpent = Math.max(0, Math.round(input.spentMinor));
+  const cleanLimit = sanitizeBudgetLimitMinor(input.limitMinor);
+  const totalDays = Math.max(1, computeTripDurationDays(input.startDate, input.endDate));
+  const safeToday = isValidTripDate(input.todayIso) ? input.todayIso : input.startDate;
+
+  let phase: BudgetPacePhase = 'active';
+  let elapsedDays = 1;
+
+  if (isValidTripDate(input.startDate) && safeToday < input.startDate) {
+    phase = 'upcoming';
+    elapsedDays = 0;
+  } else if (isValidTripDate(input.endDate) && safeToday > input.endDate) {
+    phase = 'ended';
+    elapsedDays = totalDays;
+  } else if (isValidTripDate(input.startDate)) {
+    phase = 'active';
+    elapsedDays = Math.min(
+      totalDays,
+      Math.max(1, computeTripDurationDays(input.startDate, safeToday)),
+    );
+  }
+
+  const remainingDays = Math.max(0, totalDays - elapsedDays);
+  const dailyAvgMinor =
+    elapsedDays > 0 ? Math.round(safeSpent / elapsedDays) : 0;
+  const targetDailyMinor = cleanLimit ? Math.round(cleanLimit / totalDays) : 0;
+  const projectedTotalMinor =
+    phase === 'ended'
+      ? safeSpent
+      : phase === 'upcoming'
+        ? safeSpent
+        : dailyAvgMinor * totalDays;
+
+  if (!cleanLimit) {
+    const headline =
+      phase === 'upcoming'
+        ? `Starts soon (${totalDays} ${totalDays === 1 ? 'day' : 'days'})`
+        : `${formatMinorUnits(dailyAvgMinor, input.currency)}/day avg`;
+    const detail =
+      phase === 'ended'
+        ? `Final pace across ${totalDays} ${totalDays === 1 ? 'day' : 'days'}.`
+        : phase === 'active'
+          ? `Day ${elapsedDays} of ${totalDays} · set a limit to see burn-rate alerts.`
+          : 'Set a budget limit to track daily allowance.';
+    return {
+      phase,
+      health: 'no-limit',
+      totalDays,
+      elapsedDays,
+      remainingDays,
+      dailyAvgMinor,
+      targetDailyMinor: 0,
+      projectedTotalMinor,
+      projectedDeltaMinor: 0,
+      remainingDailyAllowanceMinor: 0,
+      headline,
+      detail,
+    };
+  }
+
+  const projectedDeltaMinor = projectedTotalMinor - cleanLimit;
+  const remainingMinor = cleanLimit - safeSpent;
+  const remainingDailyAllowanceMinor =
+    remainingDays > 0 ? Math.round(Math.max(0, remainingMinor) / remainingDays) : 0;
+
+  if (phase === 'upcoming') {
+    return {
+      phase,
+      health: 'upcoming',
+      totalDays,
+      elapsedDays,
+      remainingDays,
+      dailyAvgMinor,
+      targetDailyMinor,
+      projectedTotalMinor,
+      projectedDeltaMinor,
+      remainingDailyAllowanceMinor: Math.round(Math.max(0, remainingMinor) / totalDays),
+      headline: `Target ${formatMinorUnits(targetDailyMinor, input.currency)}/day`,
+      detail: `${totalDays} ${totalDays === 1 ? 'day' : 'days'} planned · ${formatMinorUnits(safeSpent, input.currency)} pre-booked.`,
+    };
+  }
+
+  if (phase === 'ended') {
+    const over = safeSpent > cleanLimit;
+    const diffMinor = Math.abs(cleanLimit - safeSpent);
+    return {
+      phase,
+      health: over ? 'over' : 'on-track',
+      totalDays,
+      elapsedDays,
+      remainingDays: 0,
+      dailyAvgMinor,
+      targetDailyMinor,
+      projectedTotalMinor: safeSpent,
+      projectedDeltaMinor: safeSpent - cleanLimit,
+      remainingDailyAllowanceMinor: 0,
+      headline: `${formatMinorUnits(dailyAvgMinor, input.currency)}/day avg vs ${formatMinorUnits(targetDailyMinor, input.currency)} target`,
+      detail: over
+        ? `Finished ${formatMinorUnits(diffMinor, input.currency)} over cap across ${totalDays} days.`
+        : diffMinor === 0
+          ? `Finished right on budget across ${totalDays} days.`
+          : `Finished ${formatMinorUnits(diffMinor, input.currency)} under cap across ${totalDays} days.`,
+    };
+  }
+
+  // Active trip burn-rate projection
+  let health: BudgetPaceHealth = 'on-track';
+  if (safeSpent > cleanLimit) {
+    health = 'over';
+  } else if (projectedTotalMinor > cleanLimit) {
+    health = 'ahead';
+  }
+
+  const paceDiff = Math.abs(projectedDeltaMinor);
+  const headline = `Projected ${formatMinorUnits(projectedTotalMinor, input.currency)} (${formatMinorUnits(dailyAvgMinor, input.currency)}/day)`;
+  const detail =
+    health === 'over'
+      ? `Over budget by ${formatMinorUnits(safeSpent - cleanLimit, input.currency)} · Day ${elapsedDays}/${totalDays}.`
+      : health === 'ahead'
+        ? `Trending ${formatMinorUnits(paceDiff, input.currency)} over cap · ${remainingDays > 0 ? `${formatMinorUnits(remainingDailyAllowanceMinor, input.currency)}/day safe left` : 'final day'}.`
+        : remainingDays > 0
+          ? `On track (${formatMinorUnits(paceDiff, input.currency)} buffer) · ${formatMinorUnits(remainingDailyAllowanceMinor, input.currency)}/day left for ${remainingDays}d.`
+          : `On track on final day (${formatMinorUnits(Math.max(0, remainingMinor), input.currency)} left).`;
+
+  return {
+    phase,
+    health,
+    totalDays,
+    elapsedDays,
+    remainingDays,
+    dailyAvgMinor,
+    targetDailyMinor,
+    projectedTotalMinor,
+    projectedDeltaMinor,
+    remainingDailyAllowanceMinor,
+    headline,
+    detail,
+  };
 }
