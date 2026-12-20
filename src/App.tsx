@@ -4,6 +4,7 @@ import {
   CheckSquare,
   History,
   LayoutGrid,
+  MapPin,
   Vote,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -30,6 +31,7 @@ import { TopBar, type WorkspaceView } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
 import { TripHeader } from './components/TripHeader';
 import { TripManagerModal } from './components/TripManagerModal';
+import { TripMapView } from './components/TripMapView';
 import { TripPollsPanel } from './components/TripPollsPanel';
 import { TripRecapModal } from './components/TripRecapModal';
 import { TripTimelineView } from './components/TripTimelineView';
@@ -227,6 +229,20 @@ export default function App() {
   };
 
   const [activeView, setActiveView] = useState<WorkspaceView>('ledger');
+  const [ledgerCityFilter, setLedgerCityFilter] = useState<string | null>(null);
+  const [mapInitialCity, setMapInitialCity] = useState<string | null>(null);
+  const [dismissedAlertsMap, setDismissedAlertsMap] = useState<Record<string, string[]>>(() => {
+    try {
+      const raw = window.localStorage.getItem('wayfare-split:dismissed-alerts-v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, string[]>)
+        : {};
+    } catch {
+      return {};
+    }
+  });
   const [modalOpen, setModalOpen] = useState(false);
   const [tripManagerOpen, setTripManagerOpen] = useState(false);
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
@@ -2117,6 +2133,22 @@ export default function App() {
             <button
               type="button"
               role="tab"
+              aria-selected={activeView === 'map'}
+              data-testid="view-tab-map"
+              onClick={() => setActiveView('map')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:px-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeView === 'map'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <MapPin className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span>Trip Map</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeView === 'timeline'}
               data-testid="view-tab-timeline"
               onClick={() => setActiveView('timeline')}
@@ -2191,7 +2223,24 @@ export default function App() {
           </div>
         </div>
 
-        {activeView === 'timeline' ? (
+        {activeView === 'map' ? (
+          <div className="mt-5">
+            <TripMapView
+              expenses={trip.expenses}
+              friends={trip.friends}
+              myFriendId={myFriendId}
+              currency={trip.currency}
+              initialCityFilter={mapInitialCity}
+              onClearInitialCity={() => setMapInitialCity(null)}
+              onEditExpense={handleEditExpense}
+              onOpenAddExpense={handleOpenAddExpense}
+              onFilterCityInLedger={(cityKey) => {
+                setLedgerCityFilter(cityKey);
+                setActiveView('ledger');
+              }}
+            />
+          </div>
+        ) : activeView === 'timeline' ? (
           <div className="mt-5">
             <TripTimelineView
               trip={trip}
@@ -2276,6 +2325,32 @@ export default function App() {
                   onEditSettlementProof={handleEditSettlementProof}
                   onExportCsv={handleExportCsv}
                   onOpenExportPdf={() => setPdfModalOpen(true)}
+                  cityFilter={ledgerCityFilter}
+                  onCityFilterChange={setLedgerCityFilter}
+                  onViewCityOnMap={(cityKey) => {
+                    setMapInitialCity(cityKey);
+                    setActiveView('map');
+                  }}
+                  dismissedAlertIds={dismissedAlertsMap[activeTripEntry.id] ?? []}
+                  onDismissAlert={(alertId) => {
+                    setDismissedAlertsMap((prev) => {
+                      const current = prev[activeTripEntry.id] ?? [];
+                      if (current.includes(alertId)) return prev;
+                      const next = {
+                        ...prev,
+                        [activeTripEntry.id]: [...current, alertId].slice(-100),
+                      };
+                      try {
+                        window.localStorage.setItem(
+                          'wayfare-split:dismissed-alerts-v1',
+                          JSON.stringify(next),
+                        );
+                      } catch {
+                        // Ignore storage quota errors
+                      }
+                      return next;
+                    });
+                  }}
                 />
               </div>
 
@@ -2381,6 +2456,7 @@ export default function App() {
         currency={trip.currency}
         availableTags={availableTags}
         splitPresets={trip.splitPresets ?? []}
+        existingExpenses={trip.expenses}
         autoStartCamera={autoStartCamera}
         onClose={() => {
           setModalOpen(false);

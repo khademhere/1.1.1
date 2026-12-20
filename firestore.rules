@@ -129,6 +129,20 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidExpenseLocation(loc) {
+      return loc is map
+        && loc.keys().hasAll(['label'])
+        && loc.keys().hasOnly(['label', 'city', 'country', 'countryCode', 'address', 'lat', 'lng', 'source'])
+        && loc.label is string && loc.label.size() >= 1 && loc.label.size() <= 100
+        && (!('city' in loc) || (loc.city is string && loc.city.size() >= 1 && loc.city.size() <= 60))
+        && (!('country' in loc) || (loc.country is string && loc.country.size() >= 1 && loc.country.size() <= 60))
+        && (!('countryCode' in loc) || (loc.countryCode is string && loc.countryCode.size() >= 2 && loc.countryCode.size() <= 3 && loc.countryCode.matches('^[A-Z]{2,3}$')))
+        && (!('address' in loc) || (loc.address is string && loc.address.size() >= 1 && loc.address.size() <= 160))
+        && (!('lat' in loc) || (loc.lat is number && loc.lat >= -90 && loc.lat <= 90))
+        && (!('lng' in loc) || (loc.lng is number && loc.lng >= -180 && loc.lng <= 180))
+        && (!('source' in loc) || loc.source in ['receipt', 'exif', 'device', 'manual']);
+    }
+
     function isValidTripExpense(data, expectedTripId) {
       return data.keys().hasAll([
           'tripId',
@@ -171,6 +185,7 @@ service cloud.firestore {
           'tags',
           'comments',
           'photoDataUrl',
+          'location',
           'settlementMethod',
           'settlementReference',
           'settlementNote',
@@ -209,6 +224,7 @@ service cloud.firestore {
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 12 && (data.tags.size() == 0 || data.tags[0] is string)))
         && (!('comments' in data) || (data.comments is list && data.comments.size() <= 50))
         && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 350000))
+        && (!('location' in data) || isValidExpenseLocation(data.location))
         && (!('settlementMethod' in data) || (data.settlementMethod is string && data.settlementMethod.size() <= 60))
         && (!('settlementReference' in data) || (data.settlementReference is string && data.settlementReference.size() <= 80))
         && (!('settlementNote' in data) || (data.settlementNote is string && data.settlementNote.size() <= 240))
@@ -391,6 +407,7 @@ service cloud.firestore {
               'tags',
               'comments',
               'photoDataUrl',
+              'location',
               'settlementMethod',
               'settlementReference',
               'settlementNote',

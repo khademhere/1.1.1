@@ -37,6 +37,15 @@ export function createDemoTrip(): TripState {
       splitMode: 'equal',
       date: '2026-11-14',
       tags: ['Kyoto Stay'],
+      location: {
+        label: 'Gion, Kyoto',
+        city: 'Kyoto',
+        country: 'Japan',
+        countryCode: 'JP',
+        lat: 35.0037,
+        lng: 135.7785,
+        source: 'manual',
+      },
       comments: [
         {
           id: 'cmt-seed-1',
@@ -64,6 +73,15 @@ export function createDemoTrip(): TripState {
       splitMode: 'equal',
       date: '2026-11-14',
       tags: ['Kyoto Stay'],
+      location: {
+        label: 'Tokyo Station, Tokyo',
+        city: 'Tokyo',
+        country: 'Japan',
+        countryCode: 'JP',
+        lat: 35.6812,
+        lng: 139.7671,
+        source: 'manual',
+      },
     },
     {
       id: 'exp-3',
@@ -75,6 +93,15 @@ export function createDemoTrip(): TripState {
       splitMode: 'equal',
       date: '2026-11-15',
       tags: ['Dinner Parties'],
+      location: {
+        label: 'Pontocho Alley, Kyoto',
+        city: 'Kyoto',
+        country: 'Japan',
+        countryCode: 'JP',
+        lat: 35.0069,
+        lng: 135.7711,
+        source: 'manual',
+      },
     },
     {
       id: 'exp-4',
@@ -86,6 +113,15 @@ export function createDemoTrip(): TripState {
       splitMode: 'equal',
       date: '2026-11-16',
       tags: ['Hakone Weekend'],
+      location: {
+        label: 'Hakone-Yumoto, Hakone',
+        city: 'Hakone',
+        country: 'Japan',
+        countryCode: 'JP',
+        lat: 35.2324,
+        lng: 139.1069,
+        source: 'manual',
+      },
     },
     {
       id: 'exp-5',
@@ -97,6 +133,15 @@ export function createDemoTrip(): TripState {
       splitMode: 'equal',
       date: '2026-11-16',
       tags: ['Excursions'],
+      location: {
+        label: 'Arashiyama, Kyoto',
+        city: 'Kyoto',
+        country: 'Japan',
+        countryCode: 'JP',
+        lat: 35.0170,
+        lng: 135.6713,
+        source: 'manual',
+      },
       comments: [
         {
           id: 'cmt-seed-3',
@@ -117,6 +162,15 @@ export function createDemoTrip(): TripState {
       splitMode: 'equal',
       date: '2026-11-17',
       tags: ['Excursions', 'Hakone Weekend'],
+      location: {
+        label: 'Owakudani, Hakone',
+        city: 'Hakone',
+        country: 'Japan',
+        countryCode: 'JP',
+        lat: 35.2427,
+        lng: 139.0197,
+        source: 'manual',
+      },
     },
   ];
 

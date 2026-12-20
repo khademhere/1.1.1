@@ -258,6 +258,10 @@
           "description": "Optional compressed data URL for receipt or proof photo.",
           "maxLength": 350000
         },
+        "location": {
+          "type": "object",
+          "description": "Optional saved merchant/receipt location (label max 100, city max 60, country max 60, countryCode 2-3 uppercase letters, address max 160, optional lat/lng coordinates, source enum)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

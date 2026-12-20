@@ -89,5 +89,6 @@ export function buildDuplicatedExpenseData(
     originalAmountMinor: expense.originalAmountMinor,
     exchangeRate: expense.exchangeRate,
     tags: expense.tags ? [...expense.tags] : undefined,
+    location: expense.location ? { ...expense.location } : undefined,
   };
 }

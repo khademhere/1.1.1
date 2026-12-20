@@ -7,6 +7,7 @@ import type {
 } from '../types/trip';
 import { sanitizeBudgetLimitMinor, sanitizeCategoryBudgets } from './budget';
 import { CURRENCIES } from './currency';
+import { sanitizeExpenseLocation } from './expenseLocation';
 import { normalizeMemoryPhotos } from './memoryPhotos';
 import { normalizeFriendPaymentHandles } from './paymentLinks';
 import { normalizePolls } from './polls';
@@ -95,7 +96,17 @@ export function normalizeTripState(
           { id: 'f-2', name: 'Traveler 2' },
         ];
 
-  const expenses = Array.isArray(rawTrip.expenses) ? rawTrip.expenses : [];
+  const expenses = Array.isArray(rawTrip.expenses)
+    ? rawTrip.expenses.map((exp) => {
+        if (!exp || typeof exp !== 'object') return exp;
+        const cleanLocation = sanitizeExpenseLocation(exp.location);
+        if (!cleanLocation && !exp.location) return exp;
+        return {
+          ...exp,
+          location: cleanLocation,
+        };
+      })
+    : [];
   const fallbackDates = deriveDefaultTripDates(expenses, todayStr);
   const startDate = isValidTripDate(rawTrip.startDate)
     ? rawTrip.startDate

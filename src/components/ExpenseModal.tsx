@@ -1,9 +1,21 @@
-import { BookmarkPlus, Plus, RefreshCw, Repeat, Tag, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookmarkPlus,
+  LocateFixed,
+  MapPin,
+  Plus,
+  RefreshCw,
+  Repeat,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {
   CurrencyCode,
   Expense,
   ExpenseCategory,
+  ExpenseLocation,
   Friend,
   ReceiptLineItem,
   RecurrenceFrequency,
@@ -40,8 +52,14 @@ import {
 } from '../utils/receiptScan';
 import {
   convertRawAmountByRate,
+  inferCountryFromCoordinates,
   type ResolvedCurrencyLocation,
 } from '../utils/receiptGeo';
+import {
+  buildLocationFromScan,
+  sanitizeExpenseLocation,
+} from '../utils/expenseLocation';
+import { checkDraftExpenseAlerts } from '../utils/receiptAlerts';
 import {
   computeTripDurationDays,
   formatShortIsoDate,
@@ -94,6 +112,7 @@ interface ExpenseModalProps {
   currency: CurrencyCode;
   availableTags?: string[];
   splitPresets?: SplitPreset[];
+  existingExpenses?: Expense[];
   autoStartCamera?: boolean;
   onClose: () => void;
   onSave: (expenseData: Omit<Expense, 'id'>, existingId?: string) => void;
@@ -118,6 +137,7 @@ export function ExpenseModal({
   currency,
   availableTags = [],
   splitPresets = [],
+  existingExpenses = [],
   autoStartCamera = false,
   onClose,
   onSave,
@@ -154,6 +174,12 @@ export function ExpenseModal({
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
+  const [savedLocation, setSavedLocation] = useState<ExpenseLocation | undefined>(
+    undefined,
+  );
+  const [locationInput, setLocationInput] = useState('');
+  const [locatingField, setLocatingField] = useState(false);
+  const [locationFieldError, setLocationFieldError] = useState<string | null>(null);
   const [showSavePreset, setShowSavePreset] = useState(false);
   const [presetNameDraft, setPresetNameDraft] = useState('');
   const [presetNotice, setPresetNotice] = useState<string | null>(null);
@@ -285,6 +311,9 @@ export function ExpenseModal({
           ? source.photoDataUrl
           : undefined,
       );
+      setSavedLocation(editingExpense?.location);
+      setLocationInput(editingExpense?.location?.label ?? '');
+      setLocationFieldError(null);
     } else if (initialDraft) {
       const sameCurrency = initialDraft.currency === currency;
       const validParticipants = initialDraft.participantIds.filter((id) =>
@@ -407,6 +436,9 @@ export function ExpenseModal({
       setTipInput('');
       setTags([]);
       setPhotoDataUrl(undefined);
+      setSavedLocation(undefined);
+      setLocationInput('');
+      setLocationFieldError(null);
     }
     setTagInput('');
     setSuggestedRate(null);
@@ -669,6 +701,33 @@ export function ExpenseModal({
     return merged.filter((t) => !selectedKeys.has(t.toLowerCase())).slice(0, 6);
   }, [availableTags, tags]);
 
+  const draftAlerts = useMemo(() => {
+    if (!isOpen || isRecurring || !parsedTotalMinor) return [];
+    return checkDraftExpenseAlerts(
+      {
+        description,
+        amountMinor: parsedTotalMinor,
+        category,
+        date: date || new Date().toISOString().slice(0, 10),
+        paidById,
+      },
+      existingExpenses,
+      currency,
+      editingExpense?.id,
+    );
+  }, [
+    isOpen,
+    isRecurring,
+    parsedTotalMinor,
+    description,
+    category,
+    date,
+    paidById,
+    existingExpenses,
+    currency,
+    editingExpense?.id,
+  ]);
+
   if (!isOpen) return null;
 
   const commitPendingTagInput = () => {
@@ -724,6 +783,12 @@ export function ExpenseModal({
     }
     if (data.category) {
       setCategory(data.category);
+    }
+    const scanLoc = buildLocationFromScan(resolved, data.detectedLocation);
+    if (scanLoc) {
+      setSavedLocation(scanLoc);
+      setLocationInput(scanLoc.label);
+      setLocationFieldError(null);
     }
 
     const hasScannedItems =
@@ -1023,6 +1088,20 @@ export function ExpenseModal({
       return;
     }
 
+    const trimmedLoc = locationInput.trim();
+    const finalLocation = trimmedLoc
+      ? sanitizeExpenseLocation({
+          ...savedLocation,
+          label: trimmedLoc,
+          city:
+            savedLocation?.city &&
+            savedLocation.label.toLowerCase() === trimmedLoc.toLowerCase()
+              ? savedLocation.city
+              : undefined,
+          source: savedLocation?.source ?? 'manual',
+        })
+      : undefined;
+
     onSave(
       {
         description: trimmedDesc,
@@ -1045,6 +1124,7 @@ export function ExpenseModal({
           isForeignCurrency && parsedExchangeRate ? parsedExchangeRate : undefined,
         tags: finalTags.length > 0 ? finalTags : undefined,
         photoDataUrl,
+        location: finalLocation,
       },
       editingExpense?.id,
     );
@@ -1176,6 +1256,109 @@ export function ExpenseModal({
               className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             />
           </div>
+
+          {/* Saved Location (optional, for Trip Map & City Filter) */}
+          {!isRecurring && (
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="expense-location"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700"
+                >
+                  <MapPin className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  <span>Location (optional)</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  {savedLocation?.lat !== undefined && savedLocation?.lng !== undefined && (
+                    <span className="font-mono text-[11px] text-emerald-700 tabular-nums">
+                      Pinned {savedLocation.lat.toFixed(2)}, {savedLocation.lng.toFixed(2)}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={locatingField}
+                    data-testid="expense-use-gps"
+                    onClick={() => {
+                      setLocationFieldError(null);
+                      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+                        setLocationFieldError('Location services are unavailable in this browser.');
+                        return;
+                      }
+                      setLocatingField(true);
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                          setLocatingField(false);
+                          const lat = pos.coords.latitude;
+                          const lng = pos.coords.longitude;
+                          const country = inferCountryFromCoordinates(lat, lng);
+                          const fallbackLabel = country
+                            ? `${country.name}`
+                            : `${lat.toFixed(3)}, ${lng.toFixed(3)}`;
+                          const nextLabel = locationInput.trim() || fallbackLabel;
+                          setSavedLocation(
+                            sanitizeExpenseLocation({
+                              label: nextLabel,
+                              country: country?.name,
+                              countryCode: country?.code,
+                              lat,
+                              lng,
+                              source: 'device',
+                            }),
+                          );
+                          if (!locationInput.trim()) {
+                            setLocationInput(nextLabel);
+                          }
+                        },
+                        () => {
+                          setLocatingField(false);
+                          setLocationFieldError('Could not read device location.');
+                        },
+                        { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 },
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <LocateFixed className="h-3 w-3 text-blue-700" aria-hidden="true" />
+                    <span>{locatingField ? 'Locating...' : 'Pin GPS'}</span>
+                  </button>
+                </div>
+              </div>
+              <div className="relative mt-1">
+                <input
+                  id="expense-location"
+                  data-testid="expense-location-input"
+                  type="text"
+                  value={locationInput}
+                  onChange={(e) => {
+                    setLocationInput(e.target.value);
+                    if (!e.target.value.trim()) {
+                      setSavedLocation(undefined);
+                    }
+                  }}
+                  placeholder="e.g. Gion, Kyoto or Bangkok"
+                  maxLength={100}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+                {locationInput && (
+                  <button
+                    type="button"
+                    aria-label="Clear location"
+                    onClick={() => {
+                      setLocationInput('');
+                      setSavedLocation(undefined);
+                      setLocationFieldError(null);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              {locationFieldError && (
+                <p className="mt-1 text-[11px] text-amber-800">{locationFieldError}</p>
+              )}
+            </div>
+          )}
 
           {/* Amount, Receipt Currency & Date */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
@@ -2497,35 +2680,58 @@ export function ExpenseModal({
             )}
           </div>
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800"
-            >
-              {error}
-            </div>
-          )}
+          <div className="sticky bottom-0 z-10 -mx-5 -mb-5 space-y-2.5 border-t border-slate-200 bg-white/95 px-5 py-3.5 backdrop-blur-xs">
+            {draftAlerts.length > 0 && (
+              <div
+                role="status"
+                data-testid="expense-draft-alert-banner"
+                className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+              >
+                {draftAlerts.map((alert) => (
+                  <div key={alert.id} className="flex items-start gap-2">
+                    <AlertTriangle
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      <strong className="font-semibold">{alert.title}:</strong>{' '}
+                      {alert.detail}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
-          <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex items-center justify-end gap-2.5 border-t border-slate-200 bg-white/95 px-5 py-3.5 backdrop-blur-xs">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
-            >
-              {editingRecurring
-                ? 'Save Recurring'
-                : isRecurring
-                  ? 'Add Recurring'
-                  : editingExpense
-                    ? 'Save Changes'
-                    : 'Add Receipt'}
-            </button>
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800"
+              >
+                {error}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+              >
+                {editingRecurring
+                  ? 'Save Recurring'
+                  : isRecurring
+                    ? 'Add Recurring'
+                    : editingExpense
+                      ? 'Save Changes'
+                      : 'Add Receipt'}
+              </button>
+            </div>
           </div>
         </form>
       </div>

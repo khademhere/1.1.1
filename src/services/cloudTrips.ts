@@ -46,6 +46,7 @@ import {
   stripUndefinedDeep,
 } from '../utils/cloudInvite';
 import { sanitizeCategoryBudgets } from '../utils/budget';
+import { sanitizeExpenseLocation } from '../utils/expenseLocation';
 import { normalizeFriendPaymentHandles } from '../utils/paymentLinks';
 import { normalizePaidBySharesMinor } from '../utils/settlement';
 import { normalizeTripState } from '../utils/tripLibrary';
@@ -177,6 +178,7 @@ function buildExpenseDocFields(
     tags: expense.tags?.slice(0, BLUEPRINT_LIMITS.tagsMax),
     comments: expense.comments?.slice(0, BLUEPRINT_LIMITS.commentsMax),
     photoDataUrl: clampPhotoDataUrl(expense.photoDataUrl),
+    location: sanitizeExpenseLocation(expense.location),
     settlementMethod: expense.settlementMethod
       ? clampString(expense.settlementMethod, 60)
       : undefined,
@@ -485,6 +487,7 @@ export function subscribeToCloudTripDetail(
           tags: Array.isArray(d.tags) ? d.tags : undefined,
           comments: Array.isArray(d.comments) ? d.comments : undefined,
           photoDataUrl: typeof d.photoDataUrl === 'string' ? d.photoDataUrl : undefined,
+          location: sanitizeExpenseLocation(d.location),
           settlementMethod:
             typeof d.settlementMethod === 'string' ? d.settlementMethod : undefined,
           settlementReference:
@@ -619,6 +622,7 @@ export async function syncCloudExpenseSave(
         tags: fields.tags ?? deleteField(),
         comments: fields.comments ?? deleteField(),
         photoDataUrl: fields.photoDataUrl ?? deleteField(),
+        location: fields.location ?? deleteField(),
         settlementMethod: fields.settlementMethod ?? deleteField(),
         settlementReference: fields.settlementReference ?? deleteField(),
         settlementNote: fields.settlementNote ?? deleteField(),

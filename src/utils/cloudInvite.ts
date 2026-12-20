@@ -17,6 +17,11 @@ export const BLUEPRINT_LIMITS = {
   lineItemsMax: 60,
   activityLogMax: 40,
   splitPresetsMax: 12,
+  locationLabelMax: 100,
+  locationCityMax: 60,
+  locationCountryMax: 60,
+  locationCountryCodeMax: 3,
+  locationAddressMax: 160,
 } as const;
 
 export interface ParsedInvite {

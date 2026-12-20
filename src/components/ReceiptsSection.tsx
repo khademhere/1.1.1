@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   BedDouble,
   Camera,
   CarFront,
@@ -8,6 +9,7 @@ import {
   Download,
   FilePlus2,
   FileText,
+  MapPin,
   MessageSquare,
   Pencil,
   Plus,
@@ -54,6 +56,13 @@ import {
   type ReceiptSortOption,
 } from '../utils/receiptSorting';
 import { buildProofDownloadFilename } from '../utils/settlementProof';
+import {
+  computeCityTotals,
+  formatExpenseLocationBadge,
+  getExpenseCityKey,
+  matchesExpenseCity,
+} from '../utils/expenseLocation';
+import { analyzeExpenseAlerts } from '../utils/receiptAlerts';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { DailySpendBarChart } from './DailySpendBarChart';
 import { ReceiptCommentsThread } from './ReceiptCommentsThread';
@@ -79,6 +88,11 @@ interface ReceiptsSectionProps {
   onEditSettlementProof?: (settlement: Expense) => void;
   onExportCsv: () => void;
   onOpenExportPdf: () => void;
+  cityFilter?: string | null;
+  onCityFilterChange?: (cityKey: string | null) => void;
+  onViewCityOnMap?: (cityKey: string) => void;
+  dismissedAlertIds?: string[];
+  onDismissAlert?: (alertId: string) => void;
 }
 
 const CATEGORY_ICON_MAP: Record<ExpenseCategory, typeof BedDouble> = {
@@ -109,9 +123,16 @@ export function ReceiptsSection({
   onEditSettlementProof,
   onExportCsv,
   onOpenExportPdf,
+  cityFilter: controlledCityFilter,
+  onCityFilterChange,
+  onViewCityOnMap,
+  dismissedAlertIds = [],
+  onDismissAlert,
 }: ReceiptsSectionProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [internalCityFilter, setInternalCityFilter] = useState<string | null>(null);
+  const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortOption, setSortOption] = useState<ReceiptSortOption>('date-desc');
@@ -124,6 +145,16 @@ export function ReceiptsSection({
   const [expandedTagEditorId, setExpandedTagEditorId] = useState<string | null>(null);
   const [inlineTagDraft, setInlineTagDraft] = useState('');
   const [previewPhotoExpense, setPreviewPhotoExpense] = useState<Expense | null>(null);
+
+  const cityFilter =
+    controlledCityFilter !== undefined ? controlledCityFilter : internalCityFilter;
+  const setCityFilter = (next: string | null) => {
+    if (onCityFilterChange) {
+      onCityFilterChange(next);
+    } else {
+      setInternalCityFilter(next);
+    }
+  };
 
   const toggleCommentThread = (expenseId: string) => {
     setExpandedCommentIds((prev) => ({
@@ -186,14 +217,46 @@ export function ReceiptsSection({
     [tripExpenses],
   );
 
+  const cityTotals = useMemo(
+    () => computeCityTotals(tripExpenses),
+    [tripExpenses],
+  );
+
+  const alertAnalysis = useMemo(
+    () => analyzeExpenseAlerts(tripExpenses, currency, dismissedAlertIds),
+    [tripExpenses, currency, dismissedAlertIds],
+  );
+
+  const activeCitySummary = useMemo(() => {
+    if (!cityFilter) return null;
+    return cityTotals.find((c) => c.key === cityFilter.toLowerCase()) ?? null;
+  }, [cityFilter, cityTotals]);
+
   useEffect(() => {
     if (tripExpenses.length === 0) {
       setCategoryFilter('all');
       setTagFilter(null);
+      setCityFilter(null);
+      setShowFlaggedOnly(false);
       setSelectedDate(null);
       setSearchQuery('');
     }
   }, [tripExpenses.length]);
+
+  useEffect(() => {
+    if (
+      cityFilter &&
+      !cityTotals.some((c) => c.key === cityFilter.toLowerCase())
+    ) {
+      setCityFilter(null);
+    }
+  }, [cityFilter, cityTotals]);
+
+  useEffect(() => {
+    if (showFlaggedOnly && alertAnalysis.activeAlerts.length === 0) {
+      setShowFlaggedOnly(false);
+    }
+  }, [showFlaggedOnly, alertAnalysis.activeAlerts.length]);
 
   useEffect(() => {
     if (
@@ -234,11 +297,29 @@ export function ReceiptsSection({
       searchQuery,
       tagFilter,
     );
-    const dateScoped = selectedDate
-      ? base.filter((exp) => exp.date === selectedDate)
+    const cityScoped = cityFilter
+      ? base.filter((exp) => matchesExpenseCity(exp, cityFilter))
       : base;
-    return sortTripExpenses(dateScoped, sortOption, friendMap);
-  }, [tripExpenses, friends, categoryFilter, searchQuery, tagFilter, selectedDate, sortOption, friendMap]);
+    const dateScoped = selectedDate
+      ? cityScoped.filter((exp) => exp.date === selectedDate)
+      : cityScoped;
+    const alertScoped = showFlaggedOnly
+      ? dateScoped.filter((exp) => alertAnalysis.alertsByExpenseId.has(exp.id))
+      : dateScoped;
+    return sortTripExpenses(alertScoped, sortOption, friendMap);
+  }, [
+    tripExpenses,
+    friends,
+    categoryFilter,
+    searchQuery,
+    tagFilter,
+    cityFilter,
+    selectedDate,
+    showFlaggedOnly,
+    alertAnalysis.alertsByExpenseId,
+    sortOption,
+    friendMap,
+  ]);
 
   const selectableVisible = useMemo(
     () => filteredExpenses.filter((e) => !e.recurringId),
@@ -573,6 +654,28 @@ export function ReceiptsSection({
                   />
                 </div>
 
+                {cityTotals.length > 0 && (
+                  <>
+                    <label htmlFor="receipt-city-filter" className="sr-only">
+                      Filter receipts by city
+                    </label>
+                    <select
+                      id="receipt-city-filter"
+                      data-testid="receipt-city-filter"
+                      value={cityFilter ?? ''}
+                      onChange={(e) => setCityFilter(e.target.value || null)}
+                      className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    >
+                      <option value="">All cities</option>
+                      {cityTotals.map((city) => (
+                        <option key={city.key} value={city.key}>
+                          {city.label} ({city.count})
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+
                 <label htmlFor="receipt-sort" className="sr-only">
                   Sort receipts
                 </label>
@@ -613,6 +716,98 @@ export function ReceiptsSection({
                   </button>
                 )}
               </div>
+
+              {/* Active City Filter Summary */}
+              {activeCitySummary && (
+                <div
+                  data-testid="active-city-summary"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs text-blue-900"
+                >
+                  <div className="flex items-center gap-2">
+                    <MapPin className="h-3.5 w-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                    <span>
+                      Showing <strong>{activeCitySummary.label}</strong>:{' '}
+                      <span className="font-mono font-semibold tabular-nums">
+                        {formatMinorUnits(activeCitySummary.totalMinor, currency)}
+                      </span>{' '}
+                      ({activeCitySummary.count}{' '}
+                      {activeCitySummary.count === 1 ? 'receipt' : 'receipts'})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {onViewCityOnMap && (
+                      <button
+                        type="button"
+                        onClick={() => onViewCityOnMap(activeCitySummary.key)}
+                        className="font-medium text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                      >
+                        View on Map
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setCityFilter(null)}
+                      className="inline-flex items-center gap-0.5 font-medium text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                    >
+                      <span>Clear</span>
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Duplicate & Unusually Large Expense Alerts Strip */}
+              {alertAnalysis.activeAlerts.length > 0 && (
+                <div
+                  role="status"
+                  data-testid="expense-alerts-banner"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-xs text-amber-950"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AlertTriangle
+                      className="h-3.5 w-3.5 shrink-0 text-amber-700"
+                      aria-hidden="true"
+                    />
+                    <span className="font-medium">
+                      {[
+                        alertAnalysis.duplicateCount > 0
+                          ? `${alertAnalysis.duplicateCount} possible ${alertAnalysis.duplicateCount === 1 ? 'duplicate' : 'duplicates'}`
+                          : '',
+                        alertAnalysis.largeCount > 0
+                          ? `${alertAnalysis.largeCount} unusually large`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowFlaggedOnly((prev) => !prev)}
+                      data-testid="toggle-flagged-filter"
+                      className="font-semibold text-amber-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 rounded"
+                    >
+                      {showFlaggedOnly ? 'Show all' : 'Review flagged'}
+                    </button>
+                    {onDismissAlert && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          for (const a of alertAnalysis.activeAlerts) {
+                            onDismissAlert(a.id);
+                          }
+                          setShowFlaggedOnly(false);
+                        }}
+                        data-testid="dismiss-all-alerts"
+                        className="text-amber-800/80 hover:text-amber-950 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 rounded"
+                      >
+                        Dismiss
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -735,6 +930,8 @@ export function ReceiptsSection({
               onClick={() => {
                 setCategoryFilter('all');
                 setTagFilter(null);
+                setCityFilter(null);
+                setShowFlaggedOnly(false);
                 setSelectedDate(null);
                 setSearchQuery('');
               }}
@@ -841,6 +1038,38 @@ export function ReceiptsSection({
                             )}
                           <span aria-hidden="true">·</span>
                           <span>{exp.date}</span>
+                          {(() => {
+                            const locBadge = formatExpenseLocationBadge(exp.location);
+                            const locCityKey = getExpenseCityKey(exp.location);
+                            if (!locBadge) return null;
+                            const isActiveCity =
+                              cityFilter !== null &&
+                              locCityKey !== null &&
+                              cityFilter.toLowerCase() === locCityKey;
+                            return (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    locCityKey &&
+                                    setCityFilter(isActiveCity ? null : locCityKey)
+                                  }
+                                  title={exp.location?.label}
+                                  aria-label={`Filter by city '${locBadge}'`}
+                                  data-testid={`receipt-location-${exp.id}`}
+                                  className={`inline-flex items-center gap-0.5 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded ${
+                                    isActiveCity
+                                      ? 'font-semibold text-blue-700'
+                                      : 'font-medium text-slate-600 hover:text-blue-700'
+                                  }`}
+                                >
+                                  <MapPin className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />
+                                  <span>{locBadge}</span>
+                                </button>
+                              </>
+                            );
+                          })()}
                           {exp.tags && exp.tags.length > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -890,6 +1119,40 @@ export function ReceiptsSection({
                             </>
                           )}
                         </div>
+                        {(() => {
+                          const rowAlerts = alertAnalysis.alertsByExpenseId.get(exp.id);
+                          if (!rowAlerts || rowAlerts.length === 0) return null;
+                          return (
+                            <div
+                              data-testid={`receipt-alerts-${exp.id}`}
+                              className="mt-1.5 space-y-1"
+                            >
+                              {rowAlerts.map((alert) => (
+                                <div
+                                  key={alert.id}
+                                  className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-900 mr-1.5"
+                                >
+                                  <AlertTriangle
+                                    className="h-3 w-3 shrink-0 text-amber-700"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="font-semibold">{alert.title}:</span>
+                                  <span>{alert.detail}</span>
+                                  {onDismissAlert && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDismissAlert(alert.id)}
+                                      aria-label={`Dismiss alert on '${exp.description}'`}
+                                      className="ml-0.5 font-medium text-amber-800 underline hover:text-amber-950 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-600 rounded"
+                                    >
+                                      Dismiss
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 

@@ -1,7 +1,13 @@
 import { Keyboard, Plus } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
-export type WorkspaceView = 'ledger' | 'timeline' | 'packing' | 'polls' | 'activity';
+export type WorkspaceView =
+  | 'ledger'
+  | 'map'
+  | 'timeline'
+  | 'packing'
+  | 'polls'
+  | 'activity';
 
 interface TopBarProps {
   activeView: WorkspaceView;
@@ -13,6 +19,7 @@ interface TopBarProps {
 
 const NAV_ITEMS: Array<{ id: WorkspaceView; label: string }> = [
   { id: 'ledger', label: 'Ledger' },
+  { id: 'map', label: 'Map' },
   { id: 'timeline', label: 'Timeline' },
   { id: 'packing', label: 'Packing' },
   { id: 'polls', label: 'Polls' },

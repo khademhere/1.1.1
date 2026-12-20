@@ -515,12 +515,25 @@ export function filterTripExpenses(
     const recurrenceText = exp.recurringFrequency
       ? `recurring ${exp.recurringFrequency}`
       : '';
+    const locationText = exp.location
+      ? [
+          exp.location.label,
+          exp.location.city,
+          exp.location.country,
+          exp.location.countryCode,
+          exp.location.address,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+      : '';
 
     return (
       exp.description.toLowerCase().includes(query) ||
       payerMatch ||
       catLabel.includes(query) ||
       recurrenceText.includes(query) ||
+      locationText.includes(query) ||
       participantMatch ||
       tagMatch ||
       commentMatch

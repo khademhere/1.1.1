@@ -43,6 +43,19 @@ export interface ExpenseComment {
   createdAt: string; // ISO timestamp
 }
 
+export type ExpenseLocationSource = 'receipt' | 'exif' | 'device' | 'manual';
+
+export interface ExpenseLocation {
+  label: string;
+  city?: string;
+  country?: string;
+  countryCode?: string;
+  address?: string;
+  lat?: number;
+  lng?: number;
+  source?: ExpenseLocationSource;
+}
+
 export interface Expense {
   id: string;
   description: string;
@@ -70,6 +83,7 @@ export interface Expense {
   tags?: string[];
   comments?: ExpenseComment[];
   photoDataUrl?: string;
+  location?: ExpenseLocation;
   settlementMethod?: string;
   settlementReference?: string;
   settlementNote?: string;
