@@ -129,6 +129,20 @@ function buildTripMetaDocFields(trip: TripState) {
     polls: (normalized.polls ?? []).slice(0, BLUEPRINT_LIMITS.pollsMax),
     memberProfiles: normalized.memberProfiles ?? {},
     activityLog: (normalized.activityLog ?? []).slice(0, BLUEPRINT_LIMITS.activityLogMax),
+    ...(normalized.isLocked
+      ? {
+          isLocked: true,
+          lockedAt: normalized.lockedAt?.slice(0, BLUEPRINT_LIMITS.lockedAtMax),
+          lockedByUid: normalized.lockedByUid?.slice(0, 128),
+          lockedByName: normalized.lockedByName
+            ? clampString(
+                normalized.lockedByName,
+                BLUEPRINT_LIMITS.lockedByNameMax,
+                'Traveler',
+              )
+            : undefined,
+        }
+      : {}),
   });
 }
 
@@ -391,6 +405,12 @@ export function subscribeToUserCloudTrips(
               ? (data.memberProfiles as Record<string, string>)
               : {},
           activityLog: Array.isArray(data.activityLog) ? data.activityLog : [],
+          isLocked: data.isLocked === true ? true : undefined,
+          lockedAt: typeof data.lockedAt === 'string' ? data.lockedAt : undefined,
+          lockedByUid:
+            typeof data.lockedByUid === 'string' ? data.lockedByUid : undefined,
+          lockedByName:
+            typeof data.lockedByName === 'string' ? data.lockedByName : undefined,
           memoryPhotos: [],
         });
 
@@ -575,6 +595,74 @@ export async function syncCloudTripMetadata(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function syncCloudTripLockState(
+  cloudTripId: string,
+  payload: {
+    isLocked: boolean;
+    lockedAt?: string;
+    lockedByUid?: string;
+    lockedByName?: string;
+    activityLog: TripState['activityLog'];
+  },
+): Promise<void> {
+  const path = `trips/${cloudTripId}`;
+  try {
+    if (payload.isLocked) {
+      await updateDoc(doc(db, 'trips', cloudTripId), {
+        isLocked: true,
+        lockedAt: (payload.lockedAt ?? new Date().toISOString()).slice(
+          0,
+          BLUEPRINT_LIMITS.lockedAtMax,
+        ),
+        lockedByUid: payload.lockedByUid ?? deleteField(),
+        lockedByName: payload.lockedByName
+          ? clampString(payload.lockedByName, BLUEPRINT_LIMITS.lockedByNameMax, 'Traveler')
+          : deleteField(),
+        activityLog: (payload.activityLog ?? []).slice(0, BLUEPRINT_LIMITS.activityLogMax),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'trips', cloudTripId), {
+        isLocked: false,
+        lockedAt: deleteField(),
+        lockedByUid: deleteField(),
+        lockedByName: deleteField(),
+        activityLog: (payload.activityLog ?? []).slice(0, BLUEPRINT_LIMITS.activityLogMax),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function syncCloudExpensesBulkAdd(
+  cloudTripId: string,
+  authorUid: string,
+  expenses: Expense[],
+): Promise<void> {
+  if (expenses.length === 0) return;
+  const path = `trips/${cloudTripId}/expenses`;
+  for (let i = 0; i < expenses.length; i += 400) {
+    const chunk = expenses.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const exp of chunk) {
+      const expId = sanitizeId(exp.id, 'csv');
+      const ref = doc(db, 'trips', cloudTripId, 'expenses', expId);
+      batch.set(ref, {
+        ...buildExpenseDocFields(cloudTripId, authorUid, { ...exp, id: expId }),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
   }
 }
 

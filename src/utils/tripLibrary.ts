@@ -12,6 +12,7 @@ import { normalizeMemoryPhotos } from './memoryPhotos';
 import { normalizeFriendPaymentHandles } from './paymentLinks';
 import { normalizePolls } from './polls';
 import { normalizeActivityLog, normalizeMemberProfiles } from './activityLog';
+import { normalizeMilestones, sanitizeTripLockMetadata } from './itinerary';
 import { normalizeSplitPresets } from './splitPresets';
 import {
   addDaysIso,
@@ -123,7 +124,7 @@ export function normalizeTripState(
     : [];
   const splitPresets = normalizeSplitPresets(rawTrip.splitPresets, safeFriends);
   const checklist = Array.isArray(rawTrip.checklist) ? rawTrip.checklist : [];
-  const milestones = Array.isArray(rawTrip.milestones) ? rawTrip.milestones : [];
+  const milestones = normalizeMilestones(rawTrip.milestones);
   const memoryPhotos = normalizeMemoryPhotos(rawTrip.memoryPhotos);
   const validFriendIds = new Set(safeFriends.map((f) => f.id));
   const polls = normalizePolls(rawTrip.polls, validFriendIds);
@@ -131,6 +132,7 @@ export function normalizeTripState(
   const activityLog = normalizeActivityLog(rawTrip.activityLog);
   const budgetLimitMinor = sanitizeBudgetLimitMinor(rawTrip.budgetLimitMinor);
   const categoryBudgets = sanitizeCategoryBudgets(rawTrip.categoryBudgets);
+  const lockMeta = sanitizeTripLockMetadata(rawTrip);
 
   return {
     ...rawTrip,
@@ -149,6 +151,10 @@ export function normalizeTripState(
     polls,
     memberProfiles,
     activityLog,
+    isLocked: lockMeta.isLocked,
+    lockedAt: lockMeta.lockedAt,
+    lockedByUid: lockMeta.lockedByUid,
+    lockedByName: lockMeta.lockedByName,
     expenses: syncRecurringExpenses(expenses, recurringExpenses, startDate, endDate),
   };
 }
@@ -377,6 +383,10 @@ export function duplicateTripInLibrary(
 
   const clonedTrip = JSON.parse(JSON.stringify(target.trip)) as TripState;
   clonedTrip.tripName = `${clonedTrip.tripName} (Copy)`.slice(0, 64);
+  delete clonedTrip.isLocked;
+  delete clonedTrip.lockedAt;
+  delete clonedTrip.lockedByUid;
+  delete clonedTrip.lockedByName;
 
   return addTripToLibrary(library, clonedTrip, nowIso);
 }

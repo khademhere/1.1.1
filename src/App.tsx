@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityFeedPanel, RecentActivityPreview } from './components/ActivityFeedPanel';
 import { BalancesPanel } from './components/BalancesPanel';
 import { CloudShareModal } from './components/CloudShareModal';
+import { CsvImportModal } from './components/CsvImportModal';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ExpenseModal } from './components/ExpenseModal';
 import { LedgerInsightsDrawer } from './components/LedgerInsightsDrawer';
@@ -49,8 +50,10 @@ import {
   subscribeToUserCloudTrips,
   syncCloudExpenseDelete,
   syncCloudExpenseSave,
+  syncCloudExpensesBulkAdd,
   syncCloudPhotoAdd,
   syncCloudPhotoDelete,
+  syncCloudTripLockState,
   syncCloudTripMetadata,
   upsertUserProfile,
   type CloudTripSummary,
@@ -90,7 +93,8 @@ import {
   unassignDeletedFriendFromChecklist,
 } from './utils/checklist';
 import { sanitizeBudgetLimitMinor, sanitizeCategoryBudgets } from './utils/budget';
-import { formatMinorUnits } from './utils/currency';
+import { formatMinorUnits, getCurrencyConfig } from './utils/currency';
+import { mapMilestoneKindToExpenseCategory } from './utils/itinerary';
 import {
   normalizeMemoryPhotos,
   pruneDeletedMilestoneFromPhotos,
@@ -231,6 +235,7 @@ export default function App() {
   const [activeView, setActiveView] = useState<WorkspaceView>('ledger');
   const [ledgerCityFilter, setLedgerCityFilter] = useState<string | null>(null);
   const [mapInitialCity, setMapInitialCity] = useState<string | null>(null);
+  const [focusItineraryDate, setFocusItineraryDate] = useState<string | null>(null);
   const [dismissedAlertsMap, setDismissedAlertsMap] = useState<Record<string, string[]>>(() => {
     try {
       const raw = window.localStorage.getItem('wayfare-split:dismissed-alerts-v1');
@@ -244,6 +249,7 @@ export default function App() {
     }
   });
   const [modalOpen, setModalOpen] = useState(false);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [tripManagerOpen, setTripManagerOpen] = useState(false);
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [converterOpen, setConverterOpen] = useState(false);
@@ -252,6 +258,7 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [autoStartCamera, setAutoStartCamera] = useState(false);
   const [initialSchedule, setInitialSchedule] = useState<'once' | RecurrenceFrequency>('once');
+  const pendingMilestoneIdRef = useRef<string | null>(null);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [editingRecurring, setEditingRecurring] = useState<RecurringExpense | null>(null);
   const [quickDraft, setQuickDraft] = useState<ParsedQuickExpense | null>(null);
@@ -279,6 +286,10 @@ export default function App() {
     authReady && user && activeTripEntry.syncMode === 'cloud'
       ? activeTripEntry.cloudTripId ?? null
       : null;
+
+  const isTripLocked = Boolean(trip.isLocked);
+  const canUnlockTrip =
+    !activeCloudTripId || activeTripEntry.ownerUid === user?.uid;
 
   const myFriendId = useMemo(() => {
     const candidate = user
@@ -636,6 +647,8 @@ export default function App() {
   );
 
   const handleOpenAddExpense = () => {
+    if (isTripLocked) return;
+    pendingMilestoneIdRef.current = null;
     setEditingExpense(null);
     setEditingRecurring(null);
     setQuickDraft(null);
@@ -645,6 +658,8 @@ export default function App() {
   };
 
   const handleOpenAddRecurring = () => {
+    if (isTripLocked) return;
+    pendingMilestoneIdRef.current = null;
     setEditingExpense(null);
     setEditingRecurring(null);
     setQuickDraft(null);
@@ -654,6 +669,8 @@ export default function App() {
   };
 
   const handleOpenScanExpense = () => {
+    if (isTripLocked) return;
+    pendingMilestoneIdRef.current = null;
     setEditingExpense(null);
     setEditingRecurring(null);
     setQuickDraft(null);
@@ -663,6 +680,8 @@ export default function App() {
   };
 
   const handleReviewQuickDraft = (draft: ParsedQuickExpense) => {
+    if (isTripLocked) return;
+    pendingMilestoneIdRef.current = null;
     setEditingExpense(null);
     setEditingRecurring(null);
     setQuickDraft(draft);
@@ -672,6 +691,8 @@ export default function App() {
   };
 
   const handleEditRecurring = (rule: RecurringExpense) => {
+    if (isTripLocked) return;
+    pendingMilestoneIdRef.current = null;
     setEditingExpense(null);
     setQuickDraft(null);
     setEditingRecurring(rule);
@@ -681,6 +702,8 @@ export default function App() {
   };
 
   const handleEditExpense = (expense: Expense) => {
+    if (isTripLocked) return;
+    pendingMilestoneIdRef.current = null;
     if (expense.recurringId) {
       const parentRule = recurringExpenses.find((r) => r.id === expense.recurringId);
       if (parentRule) {
@@ -700,6 +723,7 @@ export default function App() {
     expenseData: Omit<Expense, 'id'>,
     existingId?: string,
   ) => {
+    if (isTripLocked) return;
     const id = existingId ?? `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const prevMatch = existingId
       ? trip.expenses.find((exp) => exp.id === existingId)
@@ -744,11 +768,19 @@ export default function App() {
             },
     });
 
+    const linkedMilestoneId = !existingId ? pendingMilestoneIdRef.current : null;
+    pendingMilestoneIdRef.current = null;
+
     const nextTrip: TripState = {
       ...trip,
       expenses: existingId
         ? trip.expenses.map((exp) => (exp.id === existingId ? savedExpense : exp))
         : [savedExpense, ...trip.expenses],
+      milestones: linkedMilestoneId
+        ? (trip.milestones ?? []).map((m) =>
+            m.id === linkedMilestoneId ? { ...m, linkedExpenseId: savedExpense.id } : m,
+          )
+        : trip.milestones,
       activityLog,
     };
 
@@ -925,6 +957,7 @@ export default function App() {
   };
 
   const handleDeleteExpense = (expenseId: string) => {
+    if (isTripLocked) return;
     const target = trip.expenses.find((exp) => exp.id === expenseId);
     if (target?.recurringId) {
       setTripAndSyncMeta((prev) => {
@@ -1149,6 +1182,9 @@ export default function App() {
   };
 
   const handleAddFriend = (rawName: string): { ok: boolean; error?: string } => {
+    if (isTripLocked) {
+      return { ok: false, error: 'Unlock the trip before adding travelers.' };
+    }
     const name = rawName.trim();
     if (!name) {
       return { ok: false, error: 'Please enter a name.' };
@@ -1248,6 +1284,7 @@ export default function App() {
   };
 
   const handleMarkPaid = (transfer: Transfer, preferredMethod?: string) => {
+    if (isTripLocked) return;
     const target = buildTargetFromTransfer(transfer, getLocalDateString());
     if (preferredMethod) {
       target.initialMethod = preferredMethod;
@@ -1398,6 +1435,7 @@ export default function App() {
     category: ChecklistCategory;
     assignedToId?: string;
   }) => {
+    if (isTripLocked) return;
     const newItem: ChecklistItem = {
       id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: input.title,
@@ -1413,6 +1451,7 @@ export default function App() {
   };
 
   const handleToggleChecklistItem = (itemId: string) => {
+    if (isTripLocked) return;
     setTripAndSyncMeta((prev) => ({
       ...prev,
       checklist: (prev.checklist ?? []).map((item) =>
@@ -1422,6 +1461,7 @@ export default function App() {
   };
 
   const handleAssignChecklistItem = (itemId: string, assignedToId?: string) => {
+    if (isTripLocked) return;
     setTripAndSyncMeta((prev) => ({
       ...prev,
       checklist: (prev.checklist ?? []).map((item) =>
@@ -1431,6 +1471,7 @@ export default function App() {
   };
 
   const handleDeleteChecklistItem = (itemId: string) => {
+    if (isTripLocked) return;
     setTripAndSyncMeta((prev) => ({
       ...prev,
       checklist: (prev.checklist ?? []).filter((item) => item.id !== itemId),
@@ -1438,6 +1479,7 @@ export default function App() {
   };
 
   const handleClearCompletedChecklist = () => {
+    if (isTripLocked) return;
     setTripAndSyncMeta((prev) => ({
       ...prev,
       checklist: (prev.checklist ?? []).filter((item) => !item.completed),
@@ -1445,6 +1487,7 @@ export default function App() {
   };
 
   const handleAddMilestone = (input: Omit<TripMilestone, 'id'>) => {
+    if (isTripLocked) return;
     const newMilestone: TripMilestone = {
       ...input,
       id: `ms-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1455,7 +1498,18 @@ export default function App() {
     }));
   };
 
+  const handleUpdateMilestone = (updated: TripMilestone) => {
+    if (isTripLocked) return;
+    setTripAndSyncMeta((prev) => ({
+      ...prev,
+      milestones: (prev.milestones ?? []).map((m) =>
+        m.id === updated.id ? updated : m,
+      ),
+    }));
+  };
+
   const handleDeleteMilestone = (milestoneId: string) => {
+    if (isTripLocked) return;
     setTripAndSyncMeta((prev) => ({
       ...prev,
       milestones: (prev.milestones ?? []).filter((m) => m.id !== milestoneId),
@@ -1464,6 +1518,118 @@ export default function App() {
         milestoneId,
       ),
     }));
+  };
+
+  const handleLogMilestoneAsExpense = (ms: TripMilestone) => {
+    if (isTripLocked || trip.friends.length === 0) return;
+    const { decimals } = getCurrencyConfig(trip.currency);
+    const scale = decimals === 0 ? 1 : 100;
+    const amountMinor = ms.plannedAmountMinor ?? 0;
+    const defaultPayerId = myFriendId ?? trip.friends[0].id;
+    pendingMilestoneIdRef.current = ms.id;
+    setEditingExpense(null);
+    setEditingRecurring(null);
+    setInitialSchedule('once');
+    setAutoStartCamera(false);
+    setQuickDraft({
+      description: ms.title,
+      amount: amountMinor > 0 ? amountMinor / scale : 0,
+      amountMinor,
+      currency: trip.currency,
+      category: mapMilestoneKindToExpenseCategory(ms.kind),
+      date: ms.date,
+      paidById: defaultPayerId,
+      participantIds: trip.friends.map((f) => f.id),
+      splitMode: 'equal',
+    });
+    setModalOpen(true);
+  };
+
+  const handleBulkImportExpenses = (importedExpenses: Expense[]) => {
+    if (isTripLocked || importedExpenses.length === 0) return;
+    const totalImportedMinor = importedExpenses.reduce(
+      (sum, e) => sum + e.amountMinor,
+      0,
+    );
+    const { entry, activityLog } = buildActivityAppend(trip, {
+      kind: 'expense-added',
+      summary: `Imported ${importedExpenses.length} ${importedExpenses.length === 1 ? 'receipt' : 'receipts'} from CSV`,
+      detail: formatMinorUnits(totalImportedMinor, trip.currency),
+    });
+    const nextTrip: TripState = {
+      ...trip,
+      expenses: [...importedExpenses, ...trip.expenses],
+      activityLog,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    showUndoToast(entry);
+
+    if (activeCloudTripId && user) {
+      void syncCloudExpensesBulkAdd(
+        activeCloudTripId,
+        user.uid,
+        importedExpenses,
+      ).catch((err) => console.error('Failed to sync CSV import:', err));
+      syncMetadataForCloud(nextTrip);
+    }
+  };
+
+  const handleLockTrip = () => {
+    if (isTripLocked) return;
+    const lockedAt = new Date().toISOString();
+    const actorName =
+      (myFriendId && trip.friends.find((f) => f.id === myFriendId)?.name) ||
+      user?.displayName ||
+      'Traveler';
+    const { activityLog } = buildActivityAppend(trip, {
+      kind: 'trip-updated',
+      summary: 'Locked trip (read-only)',
+      detail:
+        transfers.length === 0
+          ? 'All balances settled'
+          : `${transfers.length} unsettled ${transfers.length === 1 ? 'transfer' : 'transfers'} remaining`,
+    });
+    const nextTrip: TripState = {
+      ...trip,
+      isLocked: true,
+      lockedAt,
+      lockedByUid: user?.uid,
+      lockedByName: actorName,
+      activityLog,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    if (activeCloudTripId) {
+      void syncCloudTripLockState(activeCloudTripId, {
+        isLocked: true,
+        lockedAt,
+        lockedByUid: user?.uid,
+        lockedByName: actorName,
+        activityLog,
+      }).catch((err) => console.error('Failed to lock cloud trip:', err));
+    }
+  };
+
+  const handleUnlockTrip = () => {
+    if (!isTripLocked || !canUnlockTrip) return;
+    const { activityLog } = buildActivityAppend(trip, {
+      kind: 'trip-updated',
+      summary: 'Unlocked trip for editing',
+    });
+    const nextTrip: TripState = {
+      ...trip,
+      isLocked: false,
+      lockedAt: undefined,
+      lockedByUid: undefined,
+      lockedByName: undefined,
+      activityLog,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    if (activeCloudTripId) {
+      void syncCloudTripLockState(activeCloudTripId, {
+        isLocked: false,
+        activityLog,
+      }).catch((err) => console.error('Failed to unlock cloud trip:', err));
+    }
   };
 
   const handleAddMemoryPhoto = (
@@ -1821,6 +1987,7 @@ export default function App() {
   ]);
 
   const handleUndoActivity = (activityId: string) => {
+    if (isTripLocked) return;
     const entry = (trip.activityLog ?? []).find((item) => item.id === activityId);
     if (!entry || !entry.undoPayload || entry.undoneAt) return;
 
@@ -2066,7 +2233,7 @@ export default function App() {
           onSelectView={setActiveView}
           onOpenAddExpense={handleOpenAddExpense}
           onOpenShortcuts={() => setShortcutsOpen(true)}
-          disabledAdd={trip.friends.length === 0}
+          disabledAdd={isTripLocked || trip.friends.length === 0}
         />
       </div>
 
@@ -2105,6 +2272,12 @@ export default function App() {
           onChangeCurrency={handleChangeCurrency}
           onOpenConverter={() => setConverterOpen(true)}
           onOpenRecap={() => setRecapOpen(true)}
+          isLocked={isTripLocked}
+          lockedAt={trip.lockedAt}
+          lockedByName={trip.lockedByName}
+          canUnlockTrip={canUnlockTrip}
+          onLockTrip={handleLockTrip}
+          onUnlockTrip={handleUnlockTrip}
         />
 
         {/* Workspace View Switcher Tabs */}
@@ -2159,7 +2332,7 @@ export default function App() {
               }`}
             >
               <CalendarRange className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
-              <span>Trip Timeline</span>
+              <span>Itinerary</span>
             </button>
 
             <button
@@ -2227,9 +2400,11 @@ export default function App() {
           <div className="mt-5">
             <TripMapView
               expenses={trip.expenses}
+              milestones={trip.milestones ?? []}
               friends={trip.friends}
               myFriendId={myFriendId}
               currency={trip.currency}
+              isLocked={isTripLocked}
               initialCityFilter={mapInitialCity}
               onClearInitialCity={() => setMapInitialCity(null)}
               onEditExpense={handleEditExpense}
@@ -2237,6 +2412,10 @@ export default function App() {
               onFilterCityInLedger={(cityKey) => {
                 setLedgerCityFilter(cityKey);
                 setActiveView('ledger');
+              }}
+              onOpenItineraryDay={(dateIso) => {
+                setFocusItineraryDate(dateIso);
+                setActiveView('timeline');
               }}
             />
           </div>
@@ -2248,8 +2427,17 @@ export default function App() {
               tripEndDate={tripDates.endDate}
               friends={trip.friends}
               currency={trip.currency}
+              isLocked={isTripLocked}
+              focusDate={focusItineraryDate}
+              onClearFocusDate={() => setFocusItineraryDate(null)}
               onAddMilestone={handleAddMilestone}
+              onUpdateMilestone={handleUpdateMilestone}
               onDeleteMilestone={handleDeleteMilestone}
+              onLogMilestoneAsExpense={handleLogMilestoneAsExpense}
+              onViewCityOnMap={(cityKey) => {
+                setMapInitialCity(cityKey);
+                setActiveView('map');
+              }}
               onAddMemoryPhoto={handleAddMemoryPhoto}
               onDeleteMemoryPhoto={handleDeleteMemoryPhoto}
               onEditExpense={handleEditExpense}
@@ -2257,7 +2445,7 @@ export default function App() {
             />
           </div>
         ) : activeView === 'packing' ? (
-          <div className="mt-5">
+          <div className={`mt-5 ${isTripLocked ? 'pointer-events-none opacity-65' : ''}`}>
             <PackingWorkspace
               items={trip.checklist ?? []}
               friends={trip.friends}
@@ -2269,7 +2457,7 @@ export default function App() {
             />
           </div>
         ) : activeView === 'polls' ? (
-          <div className="mt-5">
+          <div className={`mt-5 ${isTripLocked ? 'pointer-events-none opacity-65' : ''}`}>
             <TripPollsPanel
               polls={trip.polls ?? []}
               friends={trip.friends}
@@ -2288,19 +2476,21 @@ export default function App() {
               entries={trip.activityLog ?? []}
               myFriendId={myFriendId}
               myUid={user?.uid}
-              onUndo={handleUndoActivity}
+              onUndo={isTripLocked ? undefined : handleUndoActivity}
             />
           </div>
         ) : (
           <div className="mt-5 space-y-5">
-            <QuickExpenseBar
-              friends={trip.friends}
-              myFriendId={myFriendId}
-              currency={trip.currency}
-              todayIso={todayStr}
-              onQuickAdd={(expenseData) => handleSaveExpense(expenseData)}
-              onReviewDraft={handleReviewQuickDraft}
-            />
+            {!isTripLocked && (
+              <QuickExpenseBar
+                friends={trip.friends}
+                myFriendId={myFriendId}
+                currency={trip.currency}
+                todayIso={todayStr}
+                onQuickAdd={(expenseData) => handleSaveExpense(expenseData)}
+                onReviewDraft={handleReviewQuickDraft}
+              />
+            )}
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
               <div className="lg:col-span-7">
@@ -2324,7 +2514,9 @@ export default function App() {
                   onDeleteComment={handleDeleteComment}
                   onEditSettlementProof={handleEditSettlementProof}
                   onExportCsv={handleExportCsv}
+                  onOpenImportCsv={() => setCsvImportOpen(true)}
                   onOpenExportPdf={() => setPdfModalOpen(true)}
+                  isLocked={isTripLocked}
                   cityFilter={ledgerCityFilter}
                   onCityFilterChange={setLedgerCityFilter}
                   onViewCityOnMap={(cityKey) => {
@@ -2362,6 +2554,7 @@ export default function App() {
                   hasExpenses={tripReceiptCount > 0}
                   currency={trip.currency}
                   summaryText={summaryText}
+                  isLocked={isTripLocked}
                   onMarkPaid={handleMarkPaid}
                   onOpenPayQr={setPayQrTransfer}
                 />
@@ -2374,6 +2567,7 @@ export default function App() {
                   myFriendId={myFriendId}
                   currentUserUid={user?.uid}
                   memberProfiles={trip.memberProfiles}
+                  isLocked={isTripLocked}
                   onSelectFriend={setSelectedFriendId}
                   onClaimFriend={handleClaimFriend}
                   onUpdateFriendHandles={handleUpdateFriendPaymentHandles}
@@ -2402,7 +2596,7 @@ export default function App() {
                   entries={trip.activityLog ?? []}
                   myFriendId={myFriendId}
                   myUid={user?.uid}
-                  onUndo={handleUndoActivity}
+                  onUndo={isTripLocked ? undefined : handleUndoActivity}
                   onViewAll={() => setActiveView('activity')}
                 />
               </div>
@@ -2469,6 +2663,17 @@ export default function App() {
         onSaveRecurring={handleSaveRecurring}
         onSaveSplitPreset={handleSaveSplitPreset}
         onDeleteSplitPreset={handleDeleteSplitPreset}
+      />
+
+      <CsvImportModal
+        isOpen={csvImportOpen}
+        onClose={() => setCsvImportOpen(false)}
+        friends={trip.friends}
+        defaultPayerId={myFriendId ?? trip.friends[0]?.id ?? ''}
+        currency={trip.currency}
+        existingExpenses={trip.expenses}
+        isLocked={isTripLocked}
+        onImportExpenses={handleBulkImportExpenses}
       />
 
       <CurrencyConverterModal

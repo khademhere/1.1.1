@@ -22,7 +22,13 @@ import type {
   Expense,
   ExpenseCategory,
   Friend,
+  TripMilestone,
 } from '../types/trip';
+import {
+  formatMilestoneTimeRange,
+  getMilestoneCityKey,
+  hasMilestoneCoordinates,
+} from '../utils/itinerary';
 import { formatMinorUnits } from '../utils/currency';
 import {
   computeCityTotals,
@@ -38,14 +44,17 @@ import { CATEGORY_LABELS, formatExpensePayersLabel } from '../utils/settlement';
 
 interface TripMapViewProps {
   expenses: Expense[];
+  milestones?: TripMilestone[];
   friends: Friend[];
   myFriendId?: string | null;
   currency: CurrencyCode;
+  isLocked?: boolean;
   initialCityFilter?: string | null;
   onClearInitialCity?: () => void;
   onEditExpense: (expense: Expense) => void;
   onOpenAddExpense: () => void;
   onFilterCityInLedger?: (cityKey: string) => void;
+  onOpenItineraryDay?: (date: string) => void;
 }
 
 const CATEGORY_COLORS: Record<
@@ -92,19 +101,24 @@ function escapeHtml(raw: string): string {
 
 export function TripMapView({
   expenses,
+  milestones = [],
   friends,
   myFriendId,
   currency,
+  isLocked = false,
   initialCityFilter = null,
   onClearInitialCity,
   onEditExpense,
   onOpenAddExpense,
   onFilterCityInLedger,
+  onOpenItineraryDay,
 }: TripMapViewProps) {
   const isOnline = useOnlineStatus();
   const [cityFilter, setCityFilter] = useState<string | null>(initialCityFilter);
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
+  const [layerFilter, setLayerFilter] = useState<'all' | 'receipts' | 'itinerary'>('all');
   const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(null);
+  const [selectedMilestoneId, setSelectedMilestoneId] = useState<string | null>(null);
   const [mapMode, setMapMode] = useState<'tiles' | 'route'>('tiles');
   const [tileWarning, setTileWarning] = useState(false);
   const [mapZoom, setMapZoom] = useState(6);
@@ -178,10 +192,28 @@ export function TripMapView({
     [pinnedExpenses],
   );
 
+  const pinnedMilestones = useMemo(() => {
+    if (layerFilter === 'receipts') return [];
+    return milestones
+      .filter(hasMilestoneCoordinates)
+      .filter((ms) => !cityFilter || getMilestoneCityKey(ms) === cityFilter.toLowerCase())
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '99:99').localeCompare(b.time ?? '99:99'));
+  }, [milestones, layerFilter, cityFilter]);
+
+  const effectivePinnedExpenses = useMemo(
+    () => (layerFilter === 'itinerary' ? [] : pinnedExpenses),
+    [layerFilter, pinnedExpenses],
+  );
+
   const selectedExpense = useMemo(() => {
     if (!selectedExpenseId) return null;
     return visibleExpenses.find((e) => e.id === selectedExpenseId) ?? null;
   }, [selectedExpenseId, visibleExpenses]);
+
+  const selectedMilestone = useMemo(() => {
+    if (!selectedMilestoneId) return null;
+    return pinnedMilestones.find((m) => m.id === selectedMilestoneId) ?? null;
+  }, [selectedMilestoneId, pinnedMilestones]);
 
   const activeCitySummary = useMemo(() => {
     if (!cityFilter) return null;
@@ -259,22 +291,27 @@ export function TripMapView({
     };
   }, [effectiveMode]);
 
-  // Fit bounds only when the visible set of pinned expenses changes (not on selection or zoom)
+  // Fit bounds only when the visible set of pinned items changes (not on selection or zoom)
   useEffect(() => {
     if (effectiveMode !== 'tiles') return;
     const map = mapInstanceRef.current;
-    if (!map || pinnedExpenses.length === 0) return;
+    if (!map || (effectivePinnedExpenses.length === 0 && pinnedMilestones.length === 0)) return;
 
-    const signature = pinnedExpenses
-      .map((e) => `${e.id}:${e.location.lat.toFixed(4)},${e.location.lng.toFixed(4)}`)
-      .join('|');
+    const signature = [
+      ...effectivePinnedExpenses.map(
+        (e) => `e:${e.id}:${e.location.lat.toFixed(4)},${e.location.lng.toFixed(4)}`,
+      ),
+      ...pinnedMilestones.map(
+        (m) => `m:${m.id}:${m.lat.toFixed(4)},${m.lng.toFixed(4)}`,
+      ),
+    ].join('|');
     if (lastFitSignatureRef.current === signature) return;
     lastFitSignatureRef.current = signature;
 
-    const bounds: L.LatLngExpression[] = pinnedExpenses.map((e) => [
-      e.location.lat,
-      e.location.lng,
-    ]);
+    const bounds: L.LatLngExpression[] = [
+      ...effectivePinnedExpenses.map((e) => [e.location.lat, e.location.lng] as L.LatLngExpression),
+      ...pinnedMilestones.map((m) => [m.lat, m.lng] as L.LatLngExpression),
+    ];
 
     if (bounds.length === 1) {
       map.setView(bounds[0], 13, { animate: false });
@@ -286,9 +323,9 @@ export function TripMapView({
       });
     }
     setMapZoom(map.getZoom());
-  }, [effectiveMode, pinnedExpenses]);
+  }, [effectiveMode, effectivePinnedExpenses, pinnedMilestones]);
 
-  // Sync markers (with zoom-aware city grouping/clustering) and dashed route line
+  // Sync markers (with zoom-aware city grouping/clustering) and itinerary stops
   useEffect(() => {
     if (effectiveMode !== 'tiles') return;
     const map = mapInstanceRef.current;
@@ -297,23 +334,25 @@ export function TripMapView({
 
     layer.clearLayers();
 
-    if (pinnedExpenses.length === 0) return;
+    if (effectivePinnedExpenses.length === 0 && pinnedMilestones.length === 0) return;
 
-    // Subtle chronological trip route polyline
-    if (pinnedExpenses.length >= 2) {
-      const latlngs: L.LatLngExpression[] = pinnedExpenses.map((e) => [
-        e.location.lat,
-        e.location.lng,
-      ]);
-      L.polyline(latlngs, {
-        color: '#1d4ed8',
+    // Subtle chronological trip route polyline (receipts when shown, else itinerary)
+    const routeSource =
+      effectivePinnedExpenses.length >= 2
+        ? effectivePinnedExpenses.map((e) => [e.location.lat, e.location.lng] as L.LatLngExpression)
+        : pinnedMilestones.length >= 2
+          ? pinnedMilestones.map((m) => [m.lat, m.lng] as L.LatLngExpression)
+          : [];
+    if (routeSource.length >= 2) {
+      L.polyline(routeSource, {
+        color: layerFilter === 'itinerary' ? '#4f46e5' : '#1d4ed8',
         weight: 2,
         opacity: 0.45,
         dashArray: '6 7',
       }).addTo(layer);
     }
 
-    type PinnedExpense = (typeof pinnedExpenses)[number];
+    type PinnedExpense = (typeof effectivePinnedExpenses)[number];
     interface PinCluster {
       items: PinnedExpense[];
       centerLat: number;
@@ -324,7 +363,7 @@ export function TripMapView({
     const clusters: PinCluster[] = [];
     const clusterThresholdPx = mapZoom >= 14 ? 0 : 78;
 
-    for (const exp of pinnedExpenses) {
+    for (const exp of effectivePinnedExpenses) {
       const pt = map.project(L.latLng(exp.location.lat, exp.location.lng), mapZoom);
       let targetCluster: PinCluster | null = null;
       if (clusterThresholdPx > 0) {
@@ -398,6 +437,7 @@ export function TripMapView({
         });
 
         marker.on('click', () => {
+          setSelectedMilestoneId(null);
           setSelectedExpenseId(exp.id);
         });
 
@@ -447,7 +487,62 @@ export function TripMapView({
         marker.addTo(layer);
       }
     }
-  }, [effectiveMode, pinnedExpenses, selectedExpenseId, currency, mapZoom]);
+
+    // Render pinned itinerary stops as distinct outlined indigo badges
+    if (pinnedMilestones.length > 0 && (layerFilter === 'itinerary' || mapZoom >= 10)) {
+      pinnedMilestones.forEach((ms, idx) => {
+        const basePt = map.project(L.latLng(ms.lat, ms.lng), mapZoom);
+        const offsetY = layerFilter === 'all' ? 28 : 0;
+        const collisions = placedPts.filter((p) => p.distanceTo(basePt) < 42).length;
+        const drawPt =
+          collisions > 0
+            ? L.point(
+                basePt.x + Math.cos(idx * 1.4) * 34,
+                basePt.y + offsetY + Math.sin(idx * 1.4) * 20,
+              )
+            : L.point(basePt.x, basePt.y + offsetY);
+        const drawLatLng = map.unproject(drawPt, mapZoom);
+        placedPts.push(drawPt);
+
+        const isSelected = ms.id === selectedMilestoneId;
+        const shortTitle =
+          ms.title.length > 20 ? `${ms.title.slice(0, 19)}…` : ms.title;
+        const label = escapeHtml(shortTitle);
+        const timePart = ms.time ? `${escapeHtml(ms.time)} ` : '';
+        const safeAria = escapeHtml(
+          `Planned stop: ${ms.title} on ${ms.date}${ms.time ? ` at ${ms.time}` : ''}`,
+        );
+
+        const icon = L.divIcon({
+          className: 'wayfare-map-pin-wrapper',
+          html: `<button type="button" aria-label="${safeAria}" style="transform:translate(-50%,-100%);display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:8px;border:${isSelected ? '2px solid #0f172a' : '1.5px dashed #4338ca'};background:${isSelected ? '#312e81' : '#ffffff'};color:${isSelected ? '#ffffff' : '#312e81'};font-family:ui-sans-serif,system-ui,sans-serif;font-size:10.5px;font-weight:700;line-height:1.1;white-space:nowrap;box-shadow:0 4px 10px rgba(15,23,42,0.18);cursor:pointer;"><span>${timePart}${label}</span></button>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+
+        const marker = L.marker(drawLatLng, {
+          icon,
+          zIndexOffset: isSelected ? 1050 : 180,
+        });
+
+        marker.on('click', () => {
+          setSelectedExpenseId(null);
+          setSelectedMilestoneId(ms.id);
+        });
+
+        marker.addTo(layer);
+      });
+    }
+  }, [
+    effectiveMode,
+    effectivePinnedExpenses,
+    pinnedMilestones,
+    layerFilter,
+    selectedExpenseId,
+    selectedMilestoneId,
+    currency,
+    mapZoom,
+  ]);
 
   // Pure SVG/D3 fallback route diagram (offline-friendly, zero external requests)
   const routePlot = useMemo(() => {
@@ -740,7 +835,8 @@ export function TripMapView({
             <button
               type="button"
               onClick={onOpenAddExpense}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              disabled={isLocked}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <Plus className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
               <span>Add Receipt</span>
@@ -748,38 +844,75 @@ export function TripMapView({
           </div>
         </div>
 
-        {/* Category Filter + Active City chip */}
+        {/* Layer Filter + Category Filter + Active City chip */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
-          <div
-            role="group"
-            aria-label="Filter map pins by category"
-            className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1"
-          >
-            {(['all', 'lodging', 'meals', 'transit', 'other'] as const).map((cat) => {
-              const active = categoryFilter === cat;
-              const label = cat === 'all' ? 'All' : CATEGORY_LABELS[cat];
-              return (
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Map pin layer"
+              className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 p-1"
+            >
+              {(
+                [
+                  { id: 'all', label: 'All Pins' },
+                  { id: 'receipts', label: 'Receipts' },
+                  { id: 'itinerary', label: `Itinerary (${milestones.filter(hasMilestoneCoordinates).length})` },
+                ] as const
+              ).map((tab) => (
                 <button
-                  key={cat}
+                  key={tab.id}
                   type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  aria-pressed={active}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                    active
+                  onClick={() => {
+                    setLayerFilter(tab.id);
+                    if (tab.id === 'itinerary') setSelectedExpenseId(null);
+                    if (tab.id === 'receipts') setSelectedMilestoneId(null);
+                  }}
+                  aria-pressed={layerFilter === tab.id}
+                  data-testid={`map-layer-${tab.id}`}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    layerFilter === tab.id
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {cat !== 'all' && (
-                    <span
-                      className={`h-2 w-2 rounded-full ${CATEGORY_COLORS[cat].dotClass}`}
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span>{label}</span>
+                  {tab.label}
                 </button>
-              );
-            })}
+              ))}
+            </div>
+
+            {layerFilter !== 'itinerary' && (
+              <div
+                role="group"
+                aria-label="Filter map pins by category"
+                className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1"
+              >
+                {(['all', 'lodging', 'meals', 'transit', 'other'] as const).map((cat) => {
+                  const active = categoryFilter === cat;
+                  const label = cat === 'all' ? 'All' : CATEGORY_LABELS[cat];
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoryFilter(cat)}
+                      aria-pressed={active}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        active
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {cat !== 'all' && (
+                        <span
+                          className={`h-2 w-2 rounded-full ${CATEGORY_COLORS[cat].dotClass}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {activeCitySummary && (
@@ -818,7 +951,7 @@ export function TripMapView({
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
         {/* Map Canvas Card */}
         <div className="lg:col-span-8 overflow-hidden rounded-xl border border-slate-200 bg-white">
-          {pinnedExpenses.length === 0 ? (
+          {effectivePinnedExpenses.length === 0 && pinnedMilestones.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500">
                 <Compass className="h-5 w-5" aria-hidden="true" />
@@ -1120,6 +1253,63 @@ export function TripMapView({
               </div>
             </div>
           )}
+
+          {selectedMilestone && (
+            <div
+              data-testid="map-selected-milestone"
+              className="flex flex-col gap-3 border-t border-indigo-200 bg-indigo-50/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-indigo-950">
+                  {selectedMilestone.title}
+                </p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-indigo-800">
+                  <span>{selectedMilestone.date}</span>
+                  {formatMilestoneTimeRange(selectedMilestone) && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">
+                        {formatMilestoneTimeRange(selectedMilestone)}
+                      </span>
+                    </>
+                  )}
+                  {selectedMilestone.location && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{selectedMilestone.location}</span>
+                    </>
+                  )}
+                  {selectedMilestone.plannedAmountMinor && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono font-semibold tabular-nums">
+                        Est. {formatMinorUnits(selectedMilestone.plannedAmountMinor, currency)}
+                      </span>
+                    </>
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {onOpenItineraryDay && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenItineraryDay(selectedMilestone.date)}
+                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
+                  >
+                    View Day Plan
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedMilestoneId(null)}
+                  aria-label="Close itinerary stop details"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-indigo-400 hover:bg-indigo-200/50 hover:text-indigo-900"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* City Totals Sidebar */}
@@ -1289,6 +1479,72 @@ export function TripMapView({
                       {formatMinorUnits(exp.amountMinor, currency)}
                     </span>
                   </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {/* Pinned Itinerary Stops List */}
+      {pinnedMilestones.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-5 py-3.5 flex items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-semibold text-slate-900">
+              Planned Itinerary Stops ({pinnedMilestones.length})
+            </h3>
+            <span className="text-xs text-slate-500">
+              Dashed indigo pins on Street Map
+            </span>
+          </div>
+          <ul className="divide-y divide-slate-100" data-testid="map-itinerary-stops">
+            {pinnedMilestones.map((ms) => {
+              const isSelected = ms.id === selectedMilestoneId;
+              const timeRange = formatMilestoneTimeRange(ms);
+              return (
+                <li
+                  key={ms.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3 transition-colors ${
+                    isSelected ? 'bg-indigo-50/70' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedExpenseId(null);
+                      setSelectedMilestoneId(ms.id);
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
+                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-dashed border-indigo-600 bg-indigo-50 text-[11px] font-bold text-indigo-800">
+                      {ms.date.slice(8)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900">
+                        {ms.title}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {ms.date}
+                        {timeRange ? ` · ${timeRange}` : ''}
+                        {ms.location ? ` · ${ms.location}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {ms.plannedAmountMinor && (
+                      <span className="font-mono text-xs font-semibold text-indigo-800 tabular-nums">
+                        Est. {formatMinorUnits(ms.plannedAmountMinor, currency)}
+                      </span>
+                    )}
+                    {onOpenItineraryDay && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenItineraryDay(ms.date)}
+                        className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                      >
+                        Day Plan
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             })}

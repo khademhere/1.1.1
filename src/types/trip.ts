@@ -135,9 +135,16 @@ export interface TripMilestone {
   id: string;
   date: string; // YYYY-MM-DD
   time?: string; // HH:MM optional
+  endTime?: string; // HH:MM optional
   title: string;
   kind: TripMilestoneKind;
   location?: string;
+  city?: string; // Normalized city label for trip map & filtering
+  lat?: number;
+  lng?: number;
+  plannedAmountMinor?: number; // Estimated budget cost in trip base currency minor units
+  notes?: string; // Booking reference or planning notes
+  linkedExpenseId?: string; // Linked receipt ID once converted to an expense
 }
 
 export interface TripMemoryPhoto {
@@ -245,6 +252,10 @@ export interface TripState {
   polls?: TripPoll[];
   memberProfiles?: Record<string, string>; // Firebase UID -> claimed Friend ID
   activityLog?: TripActivityEntry[]; // Bounded recent collaborative activity & undo history
+  isLocked?: boolean; // True when balances are settled and the trip is frozen read-only
+  lockedAt?: string; // ISO timestamp when the trip was locked
+  lockedByUid?: string; // Firebase UID of member who locked a cloud trip
+  lockedByName?: string; // Display name of traveler who locked the trip
 }
 
 export interface PersonBalance {

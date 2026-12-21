@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   FilePlus2,
+  FileSpreadsheet,
   FileText,
   MapPin,
   MessageSquare,
@@ -87,12 +88,14 @@ interface ReceiptsSectionProps {
   onDeleteComment: (expenseId: string, commentId: string) => void;
   onEditSettlementProof?: (settlement: Expense) => void;
   onExportCsv: () => void;
+  onOpenImportCsv?: () => void;
   onOpenExportPdf: () => void;
   cityFilter?: string | null;
   onCityFilterChange?: (cityKey: string | null) => void;
   onViewCityOnMap?: (cityKey: string) => void;
   dismissedAlertIds?: string[];
   onDismissAlert?: (alertId: string) => void;
+  isLocked?: boolean;
 }
 
 const CATEGORY_ICON_MAP: Record<ExpenseCategory, typeof BedDouble> = {
@@ -122,12 +125,14 @@ export function ReceiptsSection({
   onDeleteComment,
   onEditSettlementProof,
   onExportCsv,
+  onOpenImportCsv,
   onOpenExportPdf,
   cityFilter: controlledCityFilter,
   onCityFilterChange,
   onViewCityOnMap,
   dismissedAlertIds = [],
   onDismissAlert,
+  isLocked = false,
 }: ReceiptsSectionProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -518,8 +523,8 @@ export function ReceiptsSection({
       <div className="rounded-xl border border-slate-200 bg-white">
         {/* Header & Category Breakdown */}
         <div className="border-b border-slate-200 p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+          <div className="flex flex-col gap-3">
+            <div className="min-w-0">
               <h2 className="font-display text-lg font-semibold text-slate-900">
                 Shared Receipts
               </h2>
@@ -527,7 +532,20 @@ export function ReceiptsSection({
                 Use Edit on any receipt to adjust participants, payer, or split.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onOpenImportCsv && (
+                <button
+                  type="button"
+                  onClick={onOpenImportCsv}
+                  disabled={isLocked || friends.length === 0}
+                  data-testid="open-csv-import-button"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                  <span>Import CSV</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -564,8 +582,8 @@ export function ReceiptsSection({
               <button
                 type="button"
                 onClick={onOpenScanExpense}
-                disabled={friends.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                disabled={isLocked || friends.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <Camera className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
                 <span>Scan Receipt</span>
@@ -574,8 +592,8 @@ export function ReceiptsSection({
               <button
                 type="button"
                 onClick={onOpenAddExpense}
-                disabled={friends.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                disabled={isLocked || friends.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <Plus className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
                 <span>New Receipt</span>

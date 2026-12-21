@@ -22,6 +22,7 @@ interface TransfersPanelProps {
   hasExpenses: boolean;
   currency: CurrencyCode;
   summaryText: string;
+  isLocked?: boolean;
   onMarkPaid: (transfer: Transfer) => void;
   onOpenPayQr?: (transfer: Transfer) => void;
 }
@@ -33,6 +34,7 @@ export function TransfersPanel({
   hasExpenses,
   currency,
   summaryText,
+  isLocked = false,
   onMarkPaid,
   onOpenPayQr,
 }: TransfersPanelProps) {
@@ -191,8 +193,9 @@ export function TransfersPanel({
                   <button
                     type="button"
                     onClick={() => onMarkPaid(tx)}
+                    disabled={isLocked}
                     aria-label={`Mark paid: ${tx.fromName} to ${tx.toName} ${formatMinorUnits(tx.amountMinor, currency)}`}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     Mark Paid
                   </button>

@@ -89,6 +89,10 @@ service cloud.firestore {
           'polls',
           'memberProfiles',
           'activityLog',
+          'isLocked',
+          'lockedAt',
+          'lockedByUid',
+          'lockedByName',
           'createdAt',
           'updatedAt'
         ])
@@ -125,6 +129,10 @@ service cloud.firestore {
         && (!('polls' in data) || (data.polls is list && data.polls.size() <= 40))
         && (!('memberProfiles' in data) || (data.memberProfiles is map && data.memberProfiles.size() <= 25))
         && (!('activityLog' in data) || (data.activityLog is list && data.activityLog.size() <= 40))
+        && (!('isLocked' in data) || data.isLocked is bool)
+        && (!('lockedAt' in data) || (data.lockedAt is string && data.lockedAt.size() >= 1 && data.lockedAt.size() <= 40))
+        && (!('lockedByUid' in data) || isValidId(data.lockedByUid))
+        && (!('lockedByName' in data) || (data.lockedByName is string && data.lockedByName.size() >= 1 && data.lockedByName.size() <= 60))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -265,6 +273,11 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/trips/$(tripId)).data.memberUids;
     }
 
+    function isTripUnlocked(tripId) {
+      return !('isLocked' in get(/databases/$(database)/documents/trips/$(tripId)).data)
+        || get(/databases/$(database)/documents/trips/$(tripId)).data.isLocked == false;
+    }
+
     // Users collection: strict owner-only PII isolation
     match /users/{userId} {
       allow get: if isVerified() && isValidId(userId) && request.auth.uid == userId;
@@ -299,9 +312,10 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isVerified() && isValidId(tripId) && isValidTrip(incoming()) && (
-        // Action 1: Existing trip member updates trip details, checklist, milestones, polls, or friends
+        // Action 1: Existing trip member updates unlocked trip details, checklist, milestones, polls, or friends
         (
           request.auth.uid in existing().memberUids
+          && (!('isLocked' in existing()) || existing().isLocked == false)
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
           && incoming().memberUids == existing().memberUids
@@ -321,6 +335,45 @@ service cloud.firestore {
             'milestones',
             'polls',
             'memberProfiles',
+            'activityLog',
+            'updatedAt'
+          ])
+        ) ||
+        // Action 1b: Existing trip member locks an unlocked trip after settling up
+        (
+          request.auth.uid in existing().memberUids
+          && (!('isLocked' in existing()) || existing().isLocked == false)
+          && incoming().isLocked == true
+          && incoming().lockedByUid == request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().memberUids == existing().memberUids
+          && incoming().inviteCode == existing().inviteCode
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'isLocked',
+            'lockedAt',
+            'lockedByUid',
+            'lockedByName',
+            'activityLog',
+            'updatedAt'
+          ])
+        ) ||
+        // Action 1c: Trip owner unlocks a locked trip
+        (
+          existing().ownerUid == request.auth.uid
+          && ('isLocked' in existing() && existing().isLocked == true)
+          && (!('isLocked' in incoming()) || incoming().isLocked == false)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().memberUids == existing().memberUids
+          && incoming().inviteCode == existing().inviteCode
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'isLocked',
+            'lockedAt',
+            'lockedByUid',
+            'lockedByName',
             'activityLog',
             'updatedAt'
           ])
@@ -375,7 +428,8 @@ service cloud.firestore {
           && incoming().authorUid == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && isTripMember(tripId);
+          && isTripMember(tripId)
+          && isTripUnlocked(tripId);
         allow update: if isValidId(expenseId)
           && isValidTripExpense(incoming(), tripId)
           && incoming().tripId == existing().tripId
@@ -383,6 +437,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && isTripMember(tripId)
+          && isTripUnlocked(tripId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'description',
@@ -414,7 +469,7 @@ service cloud.firestore {
               'updatedAt'
             ])
           );
-        allow delete: if isValidId(expenseId) && isTripMember(tripId);
+        allow delete: if isValidId(expenseId) && isTripMember(tripId) && (isTripUnlocked(tripId) || get(/databases/$(database)/documents/trips/$(tripId)).data.ownerUid == request.auth.uid);
       }
 
       // Trip memory photos subcollection
@@ -425,9 +480,10 @@ service cloud.firestore {
           && isValidTripPhoto(incoming(), tripId)
           && incoming().uploadedByUid == request.auth.uid
           && incoming().createdAt == request.time
-          && isTripMember(tripId);
+          && isTripMember(tripId)
+          && isTripUnlocked(tripId);
         allow update: if false;
-        allow delete: if isValidId(photoId) && isTripMember(tripId);
+        allow delete: if isValidId(photoId) && isTripMember(tripId) && (isTripUnlocked(tripId) || get(/databases/$(database)/documents/trips/$(tripId)).data.ownerUid == request.auth.uid);
       }
     }
 

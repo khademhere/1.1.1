@@ -31,6 +31,7 @@ interface BalancesPanelProps {
   ) => void;
   onAddFriend: (name: string) => { ok: boolean; error?: string };
   onRemoveFriend: (friendId: string) => void;
+  isLocked?: boolean;
 }
 
 function getInitials(name: string): string {
@@ -54,6 +55,7 @@ export function BalancesPanel({
   onUpdateFriendHandles,
   onAddFriend,
   onRemoveFriend,
+  isLocked = false,
 }: BalancesPanelProps) {
   const [newFriendName, setNewFriendName] = useState('');
   const [friendError, setFriendError] = useState<string | null>(null);
@@ -365,17 +367,19 @@ export function BalancesPanel({
             id="add-friend-input"
             type="text"
             value={newFriendName}
+            disabled={isLocked}
             onChange={(e) => {
               setNewFriendName(e.target.value);
               if (friendError) setFriendError(null);
             }}
-            placeholder="Friend's name (e.g. Elena)"
+            placeholder={isLocked ? 'Unlock trip to add travelers' : "Friend's name (e.g. Elena)"}
             maxLength={32}
-            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            disabled={isLocked}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <UserPlus className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
             <span>Add Friend</span>

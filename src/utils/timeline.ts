@@ -5,6 +5,7 @@ import type {
   TripMilestoneKind,
   TripState,
 } from '../types/trip';
+import { computeDailyBudgetTargetMinor } from './itinerary';
 import { addDaysIso, computeTripDurationDays } from './recurring';
 
 export const MILESTONE_KIND_LABELS: Record<TripMilestoneKind, string> = {
@@ -33,6 +34,8 @@ export interface TimelineDay {
   milestones: TripMilestone[];
   photos: TripMemoryPhoto[];
   dailySpendMinor: number;
+  dailyPlannedMinor: number;
+  dailyBudgetTargetMinor: number | null;
   isTripBoundary: 'start' | 'end' | 'both' | null;
 }
 
@@ -49,6 +52,8 @@ export interface TimelineSummary {
   milestoneCount: number;
   photoCount: number;
   totalSpendMinor: number;
+  totalPlannedMinor: number;
+  dailyBudgetTargetMinor: number | null;
 }
 
 function parseIsoParts(dateIso: string): { year: number; month: number; day: number } | null {
@@ -115,6 +120,11 @@ export function buildTripTimelineDays(
   const sortedDates = Array.from(dateSet).sort((a, b) => a.localeCompare(b));
   const milestonesList = trip.milestones ?? [];
   const photosList = trip.memoryPhotos ?? [];
+  const dailyBudgetTargetMinor = computeDailyBudgetTargetMinor(
+    trip.budgetLimitMinor,
+    tripStartDate,
+    tripEndDate,
+  );
 
   return sortedDates.map((date) => {
     const dayExpenses = trip.expenses.filter(
@@ -182,6 +192,10 @@ export function buildTripTimelineDays(
       (sum, exp) => sum + exp.amountMinor,
       0,
     );
+    const dailyPlannedMinor = dayMilestones.reduce(
+      (sum, m) => sum + (m.plannedAmountMinor ?? 0),
+      0,
+    );
 
     const isStart = date === tripStartDate;
     const isEnd = date === tripEndDate;
@@ -198,6 +212,8 @@ export function buildTripTimelineDays(
       milestones: dayMilestones,
       photos: dayPhotos,
       dailySpendMinor,
+      dailyPlannedMinor,
+      dailyBudgetTargetMinor,
       isTripBoundary,
     };
   });
@@ -257,7 +273,9 @@ export function filterTimelineDays(
     const matchMilestone = day.milestones.some(
       (m) =>
         m.title.toLowerCase().includes(q) ||
-        (m.location ?? '').toLowerCase().includes(q),
+        (m.location ?? '').toLowerCase().includes(q) ||
+        (m.city ?? '').toLowerCase().includes(q) ||
+        (m.notes ?? '').toLowerCase().includes(q),
     );
     if (matchMilestone) return true;
 
@@ -272,6 +290,8 @@ export function computeTimelineSummary(days: TimelineDay[]): TimelineSummary {
   let milestoneCount = 0;
   let photoCount = 0;
   let totalSpendMinor = 0;
+  let totalPlannedMinor = 0;
+  let dailyBudgetTargetMinor: number | null = null;
 
   for (const day of days) {
     if (isTimelineDayActive(day)) activeDays += 1;
@@ -280,6 +300,10 @@ export function computeTimelineSummary(days: TimelineDay[]): TimelineSummary {
     milestoneCount += day.milestones.length;
     photoCount += day.photos.length;
     totalSpendMinor += day.dailySpendMinor;
+    totalPlannedMinor += day.dailyPlannedMinor;
+    if (dailyBudgetTargetMinor === null && day.dailyBudgetTargetMinor !== null) {
+      dailyBudgetTargetMinor = day.dailyBudgetTargetMinor;
+    }
   }
 
   return {
@@ -290,5 +314,7 @@ export function computeTimelineSummary(days: TimelineDay[]): TimelineSummary {
     milestoneCount,
     photoCount,
     totalSpendMinor,
+    totalPlannedMinor,
+    dailyBudgetTargetMinor,
   };
 }

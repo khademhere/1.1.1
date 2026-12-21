@@ -22,6 +22,10 @@ export const BLUEPRINT_LIMITS = {
   locationCountryMax: 60,
   locationCountryCodeMax: 3,
   locationAddressMax: 160,
+  milestoneLocationMax: 80,
+  milestoneNotesMax: 240,
+  lockedByNameMax: 60,
+  lockedAtMax: 40,
 } as const;
 
 export interface ParsedInvite {

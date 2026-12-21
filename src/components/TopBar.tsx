@@ -20,7 +20,7 @@ interface TopBarProps {
 const NAV_ITEMS: Array<{ id: WorkspaceView; label: string }> = [
   { id: 'ledger', label: 'Ledger' },
   { id: 'map', label: 'Map' },
-  { id: 'timeline', label: 'Timeline' },
+  { id: 'timeline', label: 'Itinerary' },
   { id: 'packing', label: 'Packing' },
   { id: 'polls', label: 'Polls' },
   { id: 'activity', label: 'Activity' },

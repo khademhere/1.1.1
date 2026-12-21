@@ -119,7 +119,7 @@
         },
         "milestones": {
           "type": "array",
-          "description": "Chronological itinerary milestones (bounded to 100)."
+          "description": "Chronological itinerary items with optional endTime, plannedAmountMinor, notes, city, lat, lng, and linkedExpenseId (bounded to 100)."
         },
         "polls": {
           "type": "array",
@@ -132,6 +132,28 @@
         "activityLog": {
           "type": "array",
           "description": "Recent collaborative activity and reversible change log (bounded to 40)."
+        },
+        "isLocked": {
+          "type": "boolean",
+          "description": "Whether the trip is locked read-only after settling up."
+        },
+        "lockedAt": {
+          "type": "string",
+          "description": "ISO timestamp when the trip was locked (max 40 chars).",
+          "maxLength": 40
+        },
+        "lockedByUid": {
+          "type": "string",
+          "description": "Firebase UID of the member who locked the trip.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lockedByName": {
+          "type": "string",
+          "description": "Display name of the traveler who locked the trip (max 60 chars).",
+          "minLength": 1,
+          "maxLength": 60
         },
         "createdAt": {
           "type": "string",

@@ -8,12 +8,14 @@ import {
   Cloud,
   Gauge,
   Layers,
+  Lock,
   Minus,
   Pencil,
   Sparkles,
   Target,
   TrendingDown,
   TrendingUp,
+  Unlock,
   UserCheck,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -80,6 +82,12 @@ interface TripHeaderProps {
   onChangeCurrency: (currency: CurrencyCode) => void;
   onOpenConverter: () => void;
   onOpenRecap?: () => void;
+  isLocked?: boolean;
+  lockedAt?: string;
+  lockedByName?: string;
+  canUnlockTrip?: boolean;
+  onLockTrip?: () => void;
+  onUnlockTrip?: () => void;
 }
 
 export function TripHeader({
@@ -114,9 +122,16 @@ export function TripHeader({
   onChangeCurrency,
   onOpenConverter,
   onOpenRecap,
+  isLocked = false,
+  lockedAt,
+  lockedByName,
+  canUnlockTrip = true,
+  onLockTrip,
+  onUnlockTrip,
 }: TripHeaderProps) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(tripName);
+  const [showLockConfirm, setShowLockConfirm] = useState(false);
 
   const [isEditingDates, setIsEditingDates] = useState(false);
   const [draftStart, setDraftStart] = useState(startDate);
@@ -285,15 +300,17 @@ export function TripHeader({
             <button
               type="button"
               onClick={() => {
+                if (isLocked) return;
                 setDraftStart(startDate);
                 setDraftEnd(endDate);
                 setDateError(null);
                 setIsEditingDates((prev) => !prev);
               }}
+              disabled={isLocked}
               aria-expanded={isEditingDates}
               aria-label="Edit trip dates"
               data-testid="trip-dates-button"
-              className="inline-flex items-center gap-1 rounded text-slate-600 transition-colors hover:text-blue-700 hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 tabular-nums"
+              className="inline-flex items-center gap-1 rounded text-slate-600 transition-colors hover:text-blue-700 hover:underline underline-offset-2 disabled:cursor-default disabled:hover:text-slate-600 disabled:hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 tabular-nums"
             >
               <Calendar className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
               <span>
@@ -366,17 +383,28 @@ export function TripHeader({
               <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
                 {tripName}
               </h1>
-              <button
-                type="button"
-                onClick={() => {
-                  setDraftTitle(tripName);
-                  setIsEditingTitle(true);
-                }}
-                aria-label="Rename trip"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+              {!isLocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftTitle(tripName);
+                    setIsEditingTitle(true);
+                  }}
+                  aria-label="Rename trip"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+              {isLocked && (
+                <span
+                  data-testid="trip-locked-badge"
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 shrink-0"
+                >
+                  <Lock className="h-3 w-3" aria-hidden="true" />
+                  <span>Locked</span>
+                </span>
+              )}
             </div>
           )}
 
@@ -479,8 +507,9 @@ export function TripHeader({
             <select
               id="currency-select"
               value={currency}
+              disabled={isLocked}
               onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-800 transition-colors hover:border-slate-300 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-800 transition-colors hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-60 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             >
               {Object.values(CURRENCIES).map((c) => (
                 <option key={c.code} value={c.code}>
@@ -511,8 +540,110 @@ export function TripHeader({
               <span>Recap</span>
             </button>
           )}
+
+          {isLocked
+            ? onUnlockTrip && (
+                <button
+                  type="button"
+                  onClick={onUnlockTrip}
+                  disabled={!canUnlockTrip}
+                  data-testid="unlock-trip-button"
+                  title={
+                    canUnlockTrip
+                      ? 'Unlock trip to resume editing'
+                      : 'Only the trip owner can unlock this cloud trip'
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Unlock</span>
+                </button>
+              )
+            : onLockTrip && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (transferCount === 0) {
+                      onLockTrip();
+                    } else {
+                      setShowLockConfirm((prev) => !prev);
+                    }
+                  }}
+                  data-testid="lock-trip-button"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <Lock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                  <span>Lock Trip</span>
+                </button>
+              )}
         </div>
       </div>
+
+      {/* Inline Lock Banner or Confirmation */}
+      {isLocked && (
+        <div
+          role="status"
+          data-testid="trip-locked-banner"
+          className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-100/90 px-4 py-2.5 text-xs text-slate-800"
+        >
+          <div className="flex items-center gap-2">
+            <Lock className="h-4 w-4 text-slate-600 shrink-0" aria-hidden="true" />
+            <span>
+              <strong className="font-semibold">Trip locked (read-only).</strong>{' '}
+              {lockedByName ? `Locked by ${lockedByName}` : 'Locked after wrap-up'}
+              {lockedAt
+                ? ` on ${new Date(lockedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+                : ''}
+              . You can still view the map, itinerary, recap, and export CSV/PDF.
+            </span>
+          </div>
+          {!canUnlockTrip && (
+            <span className="text-[11px] font-medium text-slate-500">
+              Owner only to unlock
+            </span>
+          )}
+        </div>
+      )}
+
+      {!isLocked && showLockConfirm && (
+        <div
+          role="region"
+          aria-label="Confirm trip lock"
+          data-testid="lock-trip-confirm"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs text-amber-950"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <p>
+              <strong className="font-semibold">
+                {transferCount} unsettled {transferCount === 1 ? 'transfer' : 'transfers'} remaining.
+              </strong>{' '}
+              Locking makes expenses, settlements, itinerary, packing, and polls read-only for everyone.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowLockConfirm(false)}
+              className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 font-medium text-amber-900 hover:bg-amber-100/60"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              data-testid="confirm-lock-trip-button"
+              onClick={() => {
+                setShowLockConfirm(false);
+                onLockTrip?.();
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-800"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Lock Anyway</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 4-column summary KPI strip — single elevation with crisp hairline grid dividers */}
       <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200">
@@ -671,8 +802,9 @@ export function TripHeader({
                   <button
                     type="button"
                     onClick={handleOpenBudgetEditor}
+                    disabled={isLocked}
                     data-testid="edit-budget-button"
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     <Pencil className="h-3 w-3 text-slate-400" aria-hidden="true" />
                     <span>{budgetStatus.hasLimit ? 'Edit Budget' : 'Set Budget'}</span>

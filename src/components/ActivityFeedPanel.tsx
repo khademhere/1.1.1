@@ -26,14 +26,14 @@ interface ActivityFeedPanelProps {
   entries: TripActivityEntry[];
   myFriendId?: string | null;
   myUid?: string | null;
-  onUndo: (activityId: string) => void;
+  onUndo?: (activityId: string) => void;
 }
 
 interface RecentActivityPreviewProps {
   entries: TripActivityEntry[];
   myFriendId?: string | null;
   myUid?: string | null;
-  onUndo: (activityId: string) => void;
+  onUndo?: (activityId: string) => void;
   onViewAll: () => void;
 }
 
@@ -285,7 +285,7 @@ export function ActivityFeedPanel({
                     </div>
                   </div>
 
-                  {canUndo && (
+                  {canUndo && onUndo && (
                     <button
                       type="button"
                       onClick={() => onUndo(entry.id)}
@@ -378,7 +378,7 @@ export function RecentActivityPreview({
                   </p>
                 </div>
 
-                {canUndo && (
+                {canUndo && onUndo && (
                   <button
                     type="button"
                     onClick={() => onUndo(entry.id)}
