@@ -124,6 +124,10 @@ function buildTripMetaDocFields(trip: TripState) {
       0,
       BLUEPRINT_LIMITS.splitPresetsMax,
     ),
+    customCategories: (normalized.customCategories ?? []).slice(
+      0,
+      BLUEPRINT_LIMITS.customCategoriesMax,
+    ),
     checklist: (normalized.checklist ?? []).slice(0, BLUEPRINT_LIMITS.checklistMax),
     milestones: (normalized.milestones ?? []).slice(0, BLUEPRINT_LIMITS.milestonesMax),
     polls: (normalized.polls ?? []).slice(0, BLUEPRINT_LIMITS.pollsMax),
@@ -161,6 +165,10 @@ function buildExpenseDocFields(
     ),
     amountMinor: Math.max(1, Math.round(expense.amountMinor)),
     category: expense.category,
+    customCategoryId:
+      typeof expense.customCategoryId === 'string' && expense.customCategoryId.trim()
+        ? expense.customCategoryId.trim().slice(0, 64)
+        : undefined,
     paidById: expense.paidById.slice(0, 64),
     paidBySharesMinor: normalizePaidBySharesMinor(
       expense.paidBySharesMinor,
@@ -397,6 +405,9 @@ export function subscribeToUserCloudTrips(
             ? data.recurringExpenses
             : [],
           splitPresets: Array.isArray(data.splitPresets) ? data.splitPresets : [],
+          customCategories: Array.isArray(data.customCategories)
+            ? data.customCategories
+            : [],
           checklist: Array.isArray(data.checklist) ? data.checklist : [],
           milestones: Array.isArray(data.milestones) ? data.milestones : [],
           polls: Array.isArray(data.polls) ? data.polls : [],
@@ -475,6 +486,10 @@ export function subscribeToCloudTripDetail(
           description: String(d.description ?? 'Expense'),
           amountMinor: Number(d.amountMinor ?? 0),
           category: d.category,
+          customCategoryId:
+            typeof d.customCategoryId === 'string' && d.customCategoryId.trim()
+              ? d.customCategoryId.trim()
+              : undefined,
           paidById: String(d.paidById ?? ''),
           paidBySharesMinor:
             d.paidBySharesMinor && typeof d.paidBySharesMinor === 'object'
@@ -586,6 +601,7 @@ export async function syncCloudTripMetadata(
       friends: meta.friends,
       recurringExpenses: meta.recurringExpenses ?? [],
       splitPresets: meta.splitPresets ?? [],
+      customCategories: meta.customCategories ?? [],
       checklist: meta.checklist ?? [],
       milestones: meta.milestones ?? [],
       polls: meta.polls ?? [],
@@ -689,6 +705,7 @@ export async function syncCloudExpenseSave(
         description: fields.description,
         amountMinor: fields.amountMinor,
         category: fields.category,
+        customCategoryId: fields.customCategoryId ?? deleteField(),
         paidById: fields.paidById,
         paidBySharesMinor: fields.paidBySharesMinor ?? deleteField(),
         participantIds: fields.participantIds,

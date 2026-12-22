@@ -17,6 +17,7 @@ import {
   Receipt,
   Repeat,
   Search,
+  SlidersHorizontal,
   Square,
   Tag,
   Trash2,
@@ -28,6 +29,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type {
   CategorySummary,
   CurrencyCode,
+  CustomCategory,
   Expense,
   ExpenseCategory,
   Friend,
@@ -63,7 +65,13 @@ import {
   getExpenseCityKey,
   matchesExpenseCity,
 } from '../utils/expenseLocation';
+import { resolveExpenseCategoryDisplay } from '../utils/customCategories';
+import { isPartialSettlementNote } from '../utils/partialSettlement';
 import { analyzeExpenseAlerts } from '../utils/receiptAlerts';
+import {
+  CUSTOM_CATEGORY_COLOR_CLASSES,
+  CustomCategoryGlyph,
+} from './CustomCategoryIcon';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { DailySpendBarChart } from './DailySpendBarChart';
 import { ReceiptCommentsThread } from './ReceiptCommentsThread';
@@ -95,6 +103,8 @@ interface ReceiptsSectionProps {
   onViewCityOnMap?: (cityKey: string) => void;
   dismissedAlertIds?: string[];
   onDismissAlert?: (alertId: string) => void;
+  customCategories?: CustomCategory[];
+  onOpenCustomCategories?: () => void;
   isLocked?: boolean;
 }
 
@@ -132,9 +142,12 @@ export function ReceiptsSection({
   onViewCityOnMap,
   dismissedAlertIds = [],
   onDismissAlert,
+  customCategories = [],
+  onOpenCustomCategories,
   isLocked = false,
 }: ReceiptsSectionProps) {
   const [categoryFilter, setCategoryFilter] = useState<'all' | ExpenseCategory>('all');
+  const [customCategoryFilter, setCustomCategoryFilter] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [internalCityFilter, setInternalCityFilter] = useState<string | null>(null);
   const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
@@ -240,6 +253,7 @@ export function ReceiptsSection({
   useEffect(() => {
     if (tripExpenses.length === 0) {
       setCategoryFilter('all');
+      setCustomCategoryFilter(null);
       setTagFilter(null);
       setCityFilter(null);
       setShowFlaggedOnly(false);
@@ -302,9 +316,12 @@ export function ReceiptsSection({
       searchQuery,
       tagFilter,
     );
-    const cityScoped = cityFilter
-      ? base.filter((exp) => matchesExpenseCity(exp, cityFilter))
+    const customCatScoped = customCategoryFilter
+      ? base.filter((exp) => exp.customCategoryId === customCategoryFilter)
       : base;
+    const cityScoped = cityFilter
+      ? customCatScoped.filter((exp) => matchesExpenseCity(exp, cityFilter))
+      : customCatScoped;
     const dateScoped = selectedDate
       ? cityScoped.filter((exp) => exp.date === selectedDate)
       : cityScoped;
@@ -316,6 +333,7 @@ export function ReceiptsSection({
     tripExpenses,
     friends,
     categoryFilter,
+    customCategoryFilter,
     searchQuery,
     tagFilter,
     cityFilter,
@@ -533,6 +551,17 @@ export function ReceiptsSection({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              {onOpenCustomCategories && (
+                <button
+                  type="button"
+                  onClick={onOpenCustomCategories}
+                  data-testid="open-custom-categories-button"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                  <span>Categories</span>
+                </button>
+              )}
               {onOpenImportCsv && (
                 <button
                   type="button"
@@ -633,13 +662,16 @@ export function ReceiptsSection({
                 aria-label="Filter receipts by category"
               >
                 {(['all', 'lodging', 'meals', 'transit', 'other'] as const).map((cat) => {
-                  const active = categoryFilter === cat;
+                  const active = categoryFilter === cat && !customCategoryFilter;
                   const label = cat === 'all' ? 'All' : CATEGORY_LABELS[cat];
                   return (
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => setCategoryFilter(cat)}
+                      onClick={() => {
+                        setCategoryFilter(cat);
+                        setCustomCategoryFilter(null);
+                      }}
                       aria-pressed={active}
                       className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                         active
@@ -652,6 +684,46 @@ export function ReceiptsSection({
                   );
                 })}
               </div>
+
+              {customCategories.length > 0 && (
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="group"
+                  aria-label="Filter receipts by custom category"
+                  data-testid="custom-category-filter-bar"
+                >
+                  {customCategories.map((cc) => {
+                    const active = customCategoryFilter === cc.id;
+                    const colorClasses = CUSTOM_CATEGORY_COLOR_CLASSES[cc.color];
+                    const count = tripExpenses.filter((e) => e.customCategoryId === cc.id).length;
+                    return (
+                      <button
+                        key={cc.id}
+                        type="button"
+                        aria-pressed={active}
+                        data-testid={`filter-custom-cat-${cc.id}`}
+                        onClick={() => {
+                          setCustomCategoryFilter(active ? null : cc.id);
+                          setCategoryFilter('all');
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                          active
+                            ? `${colorClasses.badge} ring-1 ${colorClasses.activeRing}`
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                        }`}
+                      >
+                        <CustomCategoryGlyph icon={cc.icon} className="h-3 w-3" />
+                        <span>{cc.name}</span>
+                        {count > 0 && (
+                          <span className="font-mono text-[10px] opacity-75 tabular-nums">
+                            {count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                 <div className="relative min-w-0 flex-1 basis-48 sm:basis-auto">
@@ -947,6 +1019,7 @@ export function ReceiptsSection({
               type="button"
               onClick={() => {
                 setCategoryFilter('all');
+                setCustomCategoryFilter(null);
                 setTagFilter(null);
                 setCityFilter(null);
                 setShowFlaggedOnly(false);
@@ -962,6 +1035,10 @@ export function ReceiptsSection({
           <ul className="divide-y divide-slate-100" data-testid="receipts-list">
             {filteredExpenses.map((exp) => {
               const Icon = CATEGORY_ICON_MAP[exp.category];
+              const resolvedCat = resolveExpenseCategoryDisplay(exp, customCategories);
+              const customColorClasses = resolvedCat.custom
+                ? CUSTOM_CATEGORY_COLOR_CLASSES[resolvedCat.custom.color]
+                : null;
               const payerLabel = formatExpensePayersLabel(
                 exp,
                 friendMap,
@@ -1008,6 +1085,12 @@ export function ReceiptsSection({
                             className="h-full w-full object-cover"
                           />
                         </button>
+                      ) : resolvedCat.custom && customColorClasses ? (
+                        <div
+                          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${customColorClasses.softBg} ${customColorClasses.iconText}`}
+                        >
+                          <CustomCategoryGlyph icon={resolvedCat.custom.icon} className="h-4 w-4" />
+                        </div>
                       ) : (
                         <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600">
                           <Icon className="h-4 w-4" aria-hidden="true" />
@@ -1016,7 +1099,15 @@ export function ReceiptsSection({
                       <div className="min-w-0">
                         <p className="truncate font-medium text-slate-900">{exp.description}</p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
-                          <span>{CATEGORY_LABELS[exp.category]}</span>
+                          {resolvedCat.custom && customColorClasses ? (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${customColorClasses.badge}`}
+                            >
+                              {resolvedCat.label}
+                            </span>
+                          ) : (
+                            <span>{resolvedCat.label}</span>
+                          )}
                           {exp.recurringFrequency && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -1494,7 +1585,13 @@ export function ReceiptsSection({
                         {s.participantIds[0] === myFriendId ? ' (You)' : ''}
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500">
-                        <span>Settled</span>
+                        {isPartialSettlementNote(s.settlementNote) ? (
+                          <span className="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                            Partial
+                          </span>
+                        ) : (
+                          <span>Settled</span>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span>{s.date}</span>
                         {s.settlementMethod && (

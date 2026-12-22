@@ -84,6 +84,7 @@ service cloud.firestore {
           'friends',
           'recurringExpenses',
           'splitPresets',
+          'customCategories',
           'checklist',
           'milestones',
           'polls',
@@ -124,6 +125,7 @@ service cloud.firestore {
         && data.friends[0] is map
         && (!('recurringExpenses' in data) || (data.recurringExpenses is list && data.recurringExpenses.size() <= 30))
         && (!('splitPresets' in data) || (data.splitPresets is list && data.splitPresets.size() <= 12))
+        && (!('customCategories' in data) || (data.customCategories is list && data.customCategories.size() <= 16 && (data.customCategories.size() == 0 || data.customCategories[0] is map)))
         && (!('checklist' in data) || (data.checklist is list && data.checklist.size() <= 120))
         && (!('milestones' in data) || (data.milestones is list && data.milestones.size() <= 100))
         && (!('polls' in data) || (data.polls is list && data.polls.size() <= 40))
@@ -171,6 +173,7 @@ service cloud.firestore {
           'description',
           'amountMinor',
           'category',
+          'customCategoryId',
           'paidById',
           'paidBySharesMinor',
           'participantIds',
@@ -210,6 +213,7 @@ service cloud.firestore {
         && data.amountMinor > 0
         && data.amountMinor <= 1000000000
         && isValidCategory(data.category)
+        && (!('customCategoryId' in data) || (data.customCategoryId is string && data.customCategoryId.size() >= 1 && data.customCategoryId.size() <= 64))
         && data.paidById is string && data.paidById.size() >= 1 && data.paidById.size() <= 64
         && data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 25 && data.participantIds[0] is string
         && isValidSplitMode(data.splitMode)
@@ -331,6 +335,7 @@ service cloud.firestore {
             'friends',
             'recurringExpenses',
             'splitPresets',
+            'customCategories',
             'checklist',
             'milestones',
             'polls',
@@ -443,6 +448,7 @@ service cloud.firestore {
               'description',
               'amountMinor',
               'category',
+              'customCategoryId',
               'paidById',
               'paidBySharesMinor',
               'participantIds',

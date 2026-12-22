@@ -17,6 +17,7 @@ export const BLUEPRINT_LIMITS = {
   lineItemsMax: 60,
   activityLogMax: 40,
   splitPresetsMax: 12,
+  customCategoriesMax: 16,
   locationLabelMax: 100,
   locationCityMax: 60,
   locationCountryMax: 60,

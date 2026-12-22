@@ -1,5 +1,39 @@
 export type ExpenseCategory = 'lodging' | 'meals' | 'transit' | 'other';
 
+export type CustomCategoryIcon =
+  | 'utensils'
+  | 'coffee'
+  | 'wine'
+  | 'plane'
+  | 'car'
+  | 'fuel'
+  | 'ticket'
+  | 'camera'
+  | 'shopping-bag'
+  | 'home'
+  | 'heart'
+  | 'gift'
+  | 'wifi'
+  | 'sparkles';
+
+export type CustomCategoryColor =
+  | 'indigo'
+  | 'rose'
+  | 'teal'
+  | 'amber'
+  | 'violet'
+  | 'cyan'
+  | 'emerald'
+  | 'slate';
+
+export interface CustomCategory {
+  id: string;
+  name: string;
+  icon: CustomCategoryIcon;
+  color: CustomCategoryColor;
+  baseCategory: ExpenseCategory;
+}
+
 export type SplitMode =
   | 'equal'
   | 'custom'
@@ -61,6 +95,7 @@ export interface Expense {
   description: string;
   amountMinor: number; // Integer minor units (cents for USD/EUR/GBP/CAD/AUD, yen for JPY)
   category: ExpenseCategory;
+  customCategoryId?: string;
   paidById: string;
   paidBySharesMinor?: Record<string, number>; // Optional multi-payer map: friendId -> minor units paid
   participantIds: string[];
@@ -246,6 +281,7 @@ export interface TripState {
   expenses: Expense[];
   recurringExpenses?: RecurringExpense[];
   splitPresets?: SplitPreset[];
+  customCategories?: CustomCategory[];
   checklist?: ChecklistItem[];
   milestones?: TripMilestone[];
   memoryPhotos?: TripMemoryPhoto[];

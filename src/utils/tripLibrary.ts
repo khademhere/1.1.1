@@ -13,6 +13,7 @@ import { normalizeFriendPaymentHandles } from './paymentLinks';
 import { normalizePolls } from './polls';
 import { normalizeActivityLog, normalizeMemberProfiles } from './activityLog';
 import { normalizeMilestones, sanitizeTripLockMetadata } from './itinerary';
+import { normalizeCustomCategories } from './customCategories';
 import { normalizeSplitPresets } from './splitPresets';
 import {
   addDaysIso,
@@ -123,6 +124,7 @@ export function normalizeTripState(
     ? rawTrip.recurringExpenses
     : [];
   const splitPresets = normalizeSplitPresets(rawTrip.splitPresets, safeFriends);
+  const customCategories = normalizeCustomCategories(rawTrip.customCategories);
   const checklist = Array.isArray(rawTrip.checklist) ? rawTrip.checklist : [];
   const milestones = normalizeMilestones(rawTrip.milestones);
   const memoryPhotos = normalizeMemoryPhotos(rawTrip.memoryPhotos);
@@ -145,6 +147,7 @@ export function normalizeTripState(
     categoryBudgets,
     recurringExpenses,
     splitPresets,
+    customCategories: customCategories.length > 0 ? customCategories : undefined,
     checklist,
     milestones,
     memoryPhotos,

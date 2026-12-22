@@ -1,4 +1,4 @@
-import { Keyboard, Plus, Search } from 'lucide-react';
+import { Keyboard, Moon, Plus, Search, Sun } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type WorkspaceView =
@@ -15,6 +15,8 @@ interface TopBarProps {
   onOpenAddExpense: () => void;
   onOpenCommandPalette?: () => void;
   onOpenShortcuts?: () => void;
+  isDark?: boolean;
+  onToggleTheme?: () => void;
   disabledAdd?: boolean;
 }
 
@@ -33,6 +35,8 @@ export function TopBar({
   onOpenAddExpense,
   onOpenCommandPalette,
   onOpenShortcuts,
+  isDark = false,
+  onToggleTheme,
   disabledAdd = false,
 }: TopBarProps) {
   return (
@@ -85,6 +89,23 @@ export function TopBar({
               <kbd className="hidden lg:inline rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
                 ⌘K
               </kbd>
+            </button>
+          )}
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-pressed={isDark}
+              data-testid="toggle-dark-mode-button"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              {isDark ? (
+                <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
           )}
           {onOpenShortcuts && (

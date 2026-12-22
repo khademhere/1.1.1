@@ -113,6 +113,10 @@
           "type": "array",
           "description": "Saved reusable split presets for quick receipt entry (bounded to 12)."
         },
+        "customCategories": {
+          "type": "array",
+          "description": "Custom trip expense categories with icon, color, and baseCategory mapping (bounded to 16)."
+        },
         "checklist": {
           "type": "array",
           "description": "Collaborative packing and prep checklist items (bounded to 120)."
@@ -212,6 +216,12 @@
           "type": "string",
           "description": "Expense category.",
           "enum": ["lodging", "meals", "transit", "other"]
+        },
+        "customCategoryId": {
+          "type": "string",
+          "description": "Optional reference to a trip custom category ID.",
+          "minLength": 1,
+          "maxLength": 64
         },
         "paidById": {
           "type": "string",

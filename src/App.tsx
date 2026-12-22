@@ -14,6 +14,7 @@ import { CloudShareModal } from './components/CloudShareModal';
 import { CommandPalette } from './components/CommandPalette';
 import { CsvImportModal } from './components/CsvImportModal';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
+import { CustomCategoriesModal } from './components/CustomCategoriesModal';
 import { ExpenseModal } from './components/ExpenseModal';
 import { LedgerInsightsDrawer } from './components/LedgerInsightsDrawer';
 import { OfflineBanner } from './components/OfflineBanner';
@@ -66,6 +67,7 @@ import type {
   ChecklistCategory,
   ChecklistItem,
   CurrencyCode,
+  CustomCategory,
   Expense,
   FriendPaymentHandles,
   PollCategory,
@@ -102,6 +104,17 @@ import {
   type CommandItem,
 } from './utils/commandPalette';
 import { formatMinorUnits, getCurrencyConfig } from './utils/currency';
+import { normalizeCustomCategories } from './utils/customCategories';
+import { buildPartialSettlementNote } from './utils/partialSettlement';
+import {
+  applyThemeClass,
+  getSystemPrefersDark,
+  loadThemePreference,
+  resolveIsDark,
+  saveThemePreference,
+  toggleThemePreference,
+  type ThemePreference,
+} from './utils/theme';
 import { mapMilestoneKindToExpenseCategory } from './utils/itinerary';
 import {
   normalizeMemoryPhotos,
@@ -262,6 +275,33 @@ export default function App() {
   const [tripManagerInitialTab, setTripManagerInitialTab] =
     useState<TripManagerTab>('trips');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [customCategoriesOpen, setCustomCategoriesOpen] = useState(false);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(getSystemPrefersDark);
+  const isDark = resolveIsDark(themePreference, systemPrefersDark);
+
+  useEffect(() => {
+    applyThemeClass(isDark);
+  }, [isDark]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (event: MediaQueryListEvent) => setSystemPrefersDark(event.matches);
+    setSystemPrefersDark(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    return undefined;
+  }, []);
+
+  const handleToggleTheme = () => {
+    const next = toggleThemePreference(themePreference, systemPrefersDark);
+    setThemePreference(next);
+    saveThemePreference(next);
+  };
+
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [converterOpen, setConverterOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
@@ -1385,6 +1425,19 @@ export default function App() {
       return;
     }
 
+    const paidMinor =
+      payload.paidAmountMinor > 0 && payload.paidAmountMinor <= target.amountMinor
+        ? Math.round(payload.paidAmountMinor)
+        : target.amountMinor;
+    const isPartial = paidMinor < target.amountMinor;
+    const remainingMinor = Math.max(0, target.amountMinor - paidMinor);
+    const settlementNote = buildPartialSettlementNote(
+      payload.note,
+      paidMinor,
+      target.amountMinor,
+      trip.currency,
+    );
+
     const id = `settle-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newSettlement: Expense = {
       id,
@@ -1393,7 +1446,7 @@ export default function App() {
         target.toName,
         payload.method,
       ),
-      amountMinor: target.amountMinor,
+      amountMinor: paidMinor,
       category: 'other',
       paidById: target.fromId,
       participantIds: [target.toId],
@@ -1402,17 +1455,25 @@ export default function App() {
       isSettlement: true,
       settlementMethod: payload.method,
       settlementReference: payload.referenceId,
-      settlementNote: payload.note,
+      settlementNote,
       photoDataUrl: payload.photoDataUrl,
       authorUid: user?.uid,
     };
 
     const { entry, activityLog } = buildActivityAppend(trip, {
       kind: 'settlement-recorded',
-      summary: `${target.fromName} settled ${formatMinorUnits(
-        target.amountMinor,
-        trip.currency,
-      )} to ${target.toName}`,
+      summary: isPartial
+        ? `${target.fromName} paid ${formatMinorUnits(
+            paidMinor,
+            trip.currency,
+          )} toward ${target.toName} (${formatMinorUnits(
+            remainingMinor,
+            trip.currency,
+          )} left)`
+        : `${target.fromName} settled ${formatMinorUnits(
+            paidMinor,
+            trip.currency,
+          )} to ${target.toName}`,
       detail: payload.method,
       undoPayload: {
         kind: 'remove-added-expense',
@@ -1439,6 +1500,51 @@ export default function App() {
       syncMetadataForCloud(nextTrip);
     }
     setSettlementModalTarget(null);
+  };
+
+  const handleSaveCustomCategory = (category: CustomCategory, existingId?: string) => {
+    if (isTripLocked) return;
+    const current = normalizeCustomCategories(trip.customCategories);
+    const nextCategories = existingId
+      ? current.map((c) => (c.id === existingId ? category : c))
+      : normalizeCustomCategories([...current, category]);
+    const nextTrip: TripState = {
+      ...trip,
+      customCategories: nextCategories,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    if (activeCloudTripId && user) {
+      syncMetadataForCloud(nextTrip);
+    }
+  };
+
+  const handleDeleteCustomCategory = (categoryId: string) => {
+    if (isTripLocked) return;
+    const current = normalizeCustomCategories(trip.customCategories);
+    const nextCategories = current.filter((c) => c.id !== categoryId);
+    const affectedExpenses: Expense[] = [];
+    const nextExpenses = trip.expenses.map((exp) => {
+      if (exp.customCategoryId !== categoryId) return exp;
+      const updated = { ...exp, customCategoryId: undefined };
+      affectedExpenses.push(updated);
+      return updated;
+    });
+    const nextTrip: TripState = {
+      ...trip,
+      customCategories: nextCategories.length > 0 ? nextCategories : undefined,
+      expenses: nextExpenses,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    if (activeCloudTripId && user) {
+      syncMetadataForCloud(nextTrip);
+      for (const updated of affectedExpenses) {
+        if (!updated.recurringId) {
+          void syncCloudExpenseSave(activeCloudTripId, user.uid, updated, false).catch((err) =>
+            console.error('Failed to clear deleted custom category on expense:', err),
+          );
+        }
+      }
+    }
   };
 
   const handleAddChecklistItem = (input: {
@@ -2395,6 +2501,24 @@ export default function App() {
       keywords: ['firebase', 'invite', 'share'],
       onSelect: () => setCloudSyncOpen(true),
     },
+    {
+      id: 'act-custom-categories',
+      category: 'Actions',
+      label: 'Manage Custom Categories',
+      subtitle: 'Add icon-and-color labels for receipts',
+      keywords: ['category', 'icons', 'colors', 'labels'],
+      onSelect: () => setCustomCategoriesOpen(true),
+    },
+    {
+      id: 'act-toggle-theme',
+      category: 'Actions',
+      label: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+      subtitle: isDark
+        ? 'Bright daytime theme for daylight viewing'
+        : 'Low-glare dark theme for flights and night use',
+      keywords: ['dark', 'light', 'theme', 'night', 'flight'],
+      onSelect: handleToggleTheme,
+    },
     ...library.trips.map<CommandItem>((entry) => ({
       id: `trip-${entry.id}`,
       category: 'Trips',
@@ -2444,6 +2568,8 @@ export default function App() {
           onOpenAddExpense={handleOpenAddExpense}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
+          isDark={isDark}
+          onToggleTheme={handleToggleTheme}
           disabledAdd={isTripLocked || trip.friends.length === 0}
         />
       </div>
@@ -2727,6 +2853,8 @@ export default function App() {
                   onExportCsv={handleExportCsv}
                   onOpenImportCsv={() => setCsvImportOpen(true)}
                   onOpenExportPdf={() => setPdfModalOpen(true)}
+                  customCategories={trip.customCategories ?? []}
+                  onOpenCustomCategories={() => setCustomCategoriesOpen(true)}
                   isLocked={isTripLocked}
                   cityFilter={ledgerCityFilter}
                   onCityFilterChange={setLedgerCityFilter}
@@ -2870,6 +2998,8 @@ export default function App() {
         currency={trip.currency}
         availableTags={availableTags}
         splitPresets={trip.splitPresets ?? []}
+        customCategories={trip.customCategories ?? []}
+        onManageCustomCategories={() => setCustomCategoriesOpen(true)}
         existingExpenses={trip.expenses}
         autoStartCamera={autoStartCamera}
         onClose={() => {
@@ -2883,6 +3013,15 @@ export default function App() {
         onSaveRecurring={handleSaveRecurring}
         onSaveSplitPreset={handleSaveSplitPreset}
         onDeleteSplitPreset={handleDeleteSplitPreset}
+      />
+
+      <CustomCategoriesModal
+        isOpen={customCategoriesOpen}
+        categories={trip.customCategories ?? []}
+        isLocked={isTripLocked}
+        onClose={() => setCustomCategoriesOpen(false)}
+        onSaveCategory={handleSaveCustomCategory}
+        onDeleteCategory={handleDeleteCustomCategory}
       />
 
       <CsvImportModal

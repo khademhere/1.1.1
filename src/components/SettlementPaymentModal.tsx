@@ -14,7 +14,15 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CurrencyCode, FriendPaymentHandles, Transfer } from '../types/trip';
-import { formatMinorUnits } from '../utils/currency';
+import {
+  formatMinorUnits,
+  formatMinorUnitsInput,
+  parseAmountToMinorUnits,
+} from '../utils/currency';
+import {
+  computePartialSettlementPreview,
+  computePresetAmounts,
+} from '../utils/partialSettlement';
 import { buildPaymentLinksForTransfer } from '../utils/paymentLinks';
 import {
   MAX_EXPENSE_PHOTO_EDGE,
@@ -32,6 +40,7 @@ import {
 
 export interface SettlementConfirmPayload {
   date: string;
+  paidAmountMinor: number;
   method: string;
   referenceId: string;
   note?: string;
@@ -154,6 +163,7 @@ export function SettlementPaymentModal({
   const streamRef = useRef<MediaStream | null>(null);
 
   const [date, setDate] = useState('');
+  const [amountInput, setAmountInput] = useState('');
   const [method, setMethod] = useState<string>(PAYMENT_METHODS[0]);
   const [referenceId, setReferenceId] = useState('');
   const [note, setNote] = useState('');
@@ -188,6 +198,7 @@ export function SettlementPaymentModal({
       return;
     }
     setDate(target.initialDate);
+    setAmountInput(formatMinorUnitsInput(target.amountMinor, currency));
     setMethod(target.initialMethod || PAYMENT_METHODS[0]);
     setReferenceId(
       target.initialReferenceId || generateSettlementReferenceId(target.initialDate),
@@ -197,7 +208,7 @@ export function SettlementPaymentModal({
     setProofOrigin(target.initialPhotoDataUrl ? 'uploaded' : null);
     setError(null);
     stopCamera();
-  }, [target, stopCamera]);
+  }, [target, currency, stopCamera]);
 
   useEffect(() => {
     return () => {
@@ -227,6 +238,25 @@ export function SettlementPaymentModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [target, onClose]);
 
+  const parsedPaidMinor = useMemo(() => {
+    if (!target) return null;
+    if (target.mode === 'edit-proof') return target.amountMinor;
+    return parseAmountToMinorUnits(amountInput, currency);
+  }, [target, amountInput, currency]);
+
+  const partialPreview = useMemo(() => {
+    if (!target) return null;
+    return computePartialSettlementPreview(target.amountMinor, parsedPaidMinor, currency);
+  }, [target, parsedPaidMinor, currency]);
+
+  const presetAmounts = useMemo(
+    () => (target && target.mode === 'create' ? computePresetAmounts(target.amountMinor) : []),
+    [target],
+  );
+
+  const effectiveAmountMinor =
+    partialPreview?.valid ? partialPreview.paidAmountMinor : (target?.amountMinor ?? 0);
+
   const paymentLinks = useMemo(
     () =>
       target && target.mode === 'create'
@@ -235,17 +265,18 @@ export function SettlementPaymentModal({
               name: target.toName,
               paymentHandles: recipientHandles,
             },
-            amountMinor: target.amountMinor,
+            amountMinor: effectiveAmountMinor,
             currency,
             note: `${tripName} settlement`,
           })
         : [],
-    [target, recipientHandles, currency, tripName],
+    [target, recipientHandles, effectiveAmountMinor, currency, tripName],
   );
 
   if (!target) return null;
 
-  const amountFormatted = formatMinorUnits(target.amountMinor, currency);
+  const totalFormatted = formatMinorUnits(target.amountMinor, currency);
+  const amountFormatted = formatMinorUnits(effectiveAmountMinor, currency);
   const downloadFilename = buildProofDownloadFilename(
     target.fromName,
     target.toName,
@@ -376,8 +407,18 @@ export function SettlementPaymentModal({
       setError('Please select a valid settlement payment date.');
       return;
     }
+    if (target.mode === 'create' && (!partialPreview || !partialPreview.valid)) {
+      setError(
+        partialPreview?.error ?? 'Please enter a valid payment amount greater than 0.',
+      );
+      return;
+    }
     onConfirm(target, {
       date,
+      paidAmountMinor:
+        target.mode === 'create' && partialPreview
+          ? partialPreview.paidAmountMinor
+          : target.amountMinor,
       method: method.trim() || PAYMENT_METHODS[0],
       referenceId: referenceId.trim() || generateSettlementReferenceId(date),
       note: note.trim() || undefined,
@@ -431,10 +472,112 @@ export function SettlementPaymentModal({
               <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
               <span className="truncate font-semibold text-slate-900">{target.toName}</span>
             </div>
-            <span className="font-mono text-base font-semibold text-blue-700 tabular-nums shrink-0">
-              {amountFormatted}
-            </span>
+            <div className="text-right shrink-0">
+              <span className="font-mono text-base font-semibold text-blue-700 tabular-nums">
+                {totalFormatted}
+              </span>
+              {target.mode === 'create' && partialPreview?.isPartial && (
+                <p className="font-mono text-[11px] font-medium text-emerald-700 tabular-nums">
+                  Paying {amountFormatted}
+                </p>
+              )}
+            </div>
           </div>
+
+          {/* Partial vs Full Payment Controls */}
+          {target.mode === 'create' && (
+            <div
+              data-testid="partial-settlement-controls"
+              className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="settlement-amount"
+                  className="text-xs font-semibold text-slate-800"
+                >
+                  Payment Amount ({currency})
+                </label>
+                <div className="inline-flex items-center gap-1 rounded-md bg-slate-100 p-0.5 text-[11px]">
+                  {presetAmounts.map((preset) => {
+                    const isSelected =
+                      partialPreview?.valid &&
+                      partialPreview.paidAmountMinor === preset.amountMinor;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`settlement-preset-${preset.id}`}
+                        aria-pressed={Boolean(isSelected)}
+                        onClick={() => {
+                          setAmountInput(formatMinorUnitsInput(preset.amountMinor, currency));
+                          if (error) setError(null);
+                        }}
+                        className={`rounded px-2 py-0.5 font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                          isSelected
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <input
+                  id="settlement-amount"
+                  data-testid="settlement-amount-input"
+                  type="text"
+                  inputMode="decimal"
+                  value={amountInput}
+                  onChange={(e) => {
+                    setAmountInput(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder={formatMinorUnitsInput(target.amountMinor, currency)}
+                  className="w-full sm:w-44 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm font-semibold text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+
+                {partialPreview?.valid ? (
+                  partialPreview.isPartial ? (
+                    <div
+                      data-testid="settlement-remaining-preview"
+                      className="text-xs text-slate-600 tabular-nums whitespace-nowrap"
+                    >
+                      <span className="font-semibold text-amber-700">Partial</span>
+                      {' · '}
+                      <span className="font-mono font-semibold text-slate-900">
+                        {formatMinorUnits(partialPreview.remainingMinor, currency)}
+                      </span>{' '}
+                      left ({partialPreview.percentPaid}% paid)
+                    </div>
+                  ) : (
+                    <div
+                      data-testid="settlement-remaining-preview"
+                      className="text-xs font-medium text-emerald-700"
+                    >
+                      Settles full balance ({formatMinorUnits(0, currency)} remaining)
+                    </div>
+                  )
+                ) : (
+                  <p className="text-xs font-medium text-red-700">
+                    {partialPreview?.error}
+                  </p>
+                )}
+              </div>
+
+              {partialPreview?.valid && partialPreview.isPartial && (
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-blue-600 transition-all"
+                    style={{ width: `${Math.min(100, Math.max(4, partialPreview.percentPaid))}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {paymentLinks.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/40 px-3 py-2 text-xs">
@@ -745,7 +888,11 @@ export function SettlementPaymentModal({
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               <span>
-                {target.mode === 'create' ? 'Confirm Payment' : 'Save Proof'}
+                {target.mode === 'edit-proof'
+                  ? 'Save Proof'
+                  : partialPreview?.valid && partialPreview.isPartial
+                    ? `Record ${amountFormatted} Partial Payment`
+                    : 'Confirm Full Payment'}
               </span>
             </button>
           </div>

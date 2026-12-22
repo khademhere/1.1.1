@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import type {
   CurrencyCode,
+  CustomCategory,
   Expense,
   ExpenseCategory,
   ExpenseLocation,
@@ -87,6 +88,10 @@ import {
   formatSplitPresetSummary,
   sanitizePresetName,
 } from '../utils/splitPresets';
+import {
+  CUSTOM_CATEGORY_COLOR_CLASSES,
+  CustomCategoryGlyph,
+} from './CustomCategoryIcon';
 import { ExpensePhotoPicker } from './ExpensePhotoPicker';
 import { ReceiptScannerPanel } from './ReceiptScannerPanel';
 
@@ -112,6 +117,8 @@ interface ExpenseModalProps {
   currency: CurrencyCode;
   availableTags?: string[];
   splitPresets?: SplitPreset[];
+  customCategories?: CustomCategory[];
+  onManageCustomCategories?: () => void;
   existingExpenses?: Expense[];
   autoStartCamera?: boolean;
   onClose: () => void;
@@ -137,6 +144,8 @@ export function ExpenseModal({
   currency,
   availableTags = [],
   splitPresets = [],
+  customCategories = [],
+  onManageCustomCategories,
   existingExpenses = [],
   autoStartCamera = false,
   onClose,
@@ -159,6 +168,7 @@ export function ExpenseModal({
   const [preserveEditRate, setPreserveEditRate] = useState(false);
 
   const [category, setCategory] = useState<ExpenseCategory>('meals');
+  const [customCategoryId, setCustomCategoryId] = useState<string | undefined>(undefined);
   const [paidById, setPaidById] = useState('');
   const [payerMode, setPayerMode] = useState<'single' | 'multiple'>('single');
   const [payerInputs, setPayerInputs] = useState<Record<string, string>>({});
@@ -228,6 +238,7 @@ export function ExpenseModal({
       }
 
       setCategory(source.category);
+      setCustomCategoryId(editingExpense?.customCategoryId);
       setPaidById(source.paidById);
       const sourceIsMultiPayer = isMultiPayerExpense(source);
       setPayerMode(sourceIsMultiPayer ? 'multiple' : 'single');
@@ -340,6 +351,7 @@ export function ExpenseModal({
       setRateInput('');
       setPreserveEditRate(false);
       setCategory(initialDraft.category);
+      setCustomCategoryId(undefined);
       setPaidById(validPayerId);
       setPayerMode(hasMultiPayer ? 'multiple' : 'single');
       const draftPayerInputs: Record<string, string> = {};
@@ -402,6 +414,7 @@ export function ExpenseModal({
       setRateInput('');
       setPreserveEditRate(false);
       setCategory(initialSchedule === 'once' ? 'meals' : 'other');
+      setCustomCategoryId(undefined);
       const preferredPayerId =
         myFriendId && friends.some((f) => f.id === myFriendId)
           ? myFriendId
@@ -1107,6 +1120,10 @@ export function ExpenseModal({
         description: trimmedDesc,
         amountMinor,
         category,
+        customCategoryId:
+          customCategoryId && customCategories.some((c) => c.id === customCategoryId)
+            ? customCategoryId
+            : undefined,
         paidById: effectivePaidById,
         paidBySharesMinor: finalPaidBySharesMinor,
         participantIds: finalParticipantIds,
@@ -1566,19 +1583,33 @@ export function ExpenseModal({
           {/* Category & Paid By */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <span className="block text-xs font-medium text-slate-700">Category</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="block text-xs font-medium text-slate-700">Category</span>
+                {!isRecurring && onManageCustomCategories && (
+                  <button
+                    type="button"
+                    onClick={onManageCustomCategories}
+                    className="text-[11px] font-medium text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                  >
+                    Manage
+                  </button>
+                )}
+              </div>
               <div
                 className="mt-1 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1"
                 role="group"
                 aria-label="Expense category"
               >
                 {CATEGORY_ORDER.map((cat) => {
-                  const active = category === cat;
+                  const active = category === cat && !customCategoryId;
                   return (
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => setCategory(cat)}
+                      onClick={() => {
+                        setCategory(cat);
+                        setCustomCategoryId(undefined);
+                      }}
                       aria-pressed={active}
                       className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                         active
@@ -1591,6 +1622,42 @@ export function ExpenseModal({
                   );
                 })}
               </div>
+              {!isRecurring && customCategories.length > 0 && (
+                <div
+                  className="mt-2 flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="Custom expense categories"
+                >
+                  {customCategories.map((cc) => {
+                    const active = customCategoryId === cc.id;
+                    const colorClasses = CUSTOM_CATEGORY_COLOR_CLASSES[cc.color];
+                    return (
+                      <button
+                        key={cc.id}
+                        type="button"
+                        data-testid={`expense-custom-cat-${cc.id}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          if (active) {
+                            setCustomCategoryId(undefined);
+                          } else {
+                            setCustomCategoryId(cc.id);
+                            setCategory(cc.baseCategory);
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                          active
+                            ? `${colorClasses.badge} ring-1 ${colorClasses.activeRing}`
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                        }`}
+                      >
+                        <CustomCategoryGlyph icon={cc.icon} className="h-3 w-3" />
+                        <span>{cc.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div>
