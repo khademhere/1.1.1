@@ -1,4 +1,4 @@
-import { Keyboard, Plus } from 'lucide-react';
+import { Keyboard, Plus, Search } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type WorkspaceView =
@@ -13,6 +13,7 @@ interface TopBarProps {
   activeView: WorkspaceView;
   onSelectView: (view: WorkspaceView) => void;
   onOpenAddExpense: () => void;
+  onOpenCommandPalette?: () => void;
   onOpenShortcuts?: () => void;
   disabledAdd?: boolean;
 }
@@ -30,6 +31,7 @@ export function TopBar({
   activeView,
   onSelectView,
   onOpenAddExpense,
+  onOpenCommandPalette,
   onOpenShortcuts,
   disabledAdd = false,
 }: TopBarProps) {
@@ -69,6 +71,22 @@ export function TopBar({
 
         <div className="flex items-center gap-2 shrink-0">
           <PWAInstallButton />
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              aria-label="Open command palette (Cmd+K or Ctrl+K)"
+              title="Search & jump (⌘K / Ctrl+K)"
+              data-testid="open-command-palette-button"
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden lg:inline">Search</span>
+              <kbd className="hidden lg:inline rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
+                ⌘K
+              </kbd>
+            </button>
+          )}
           {onOpenShortcuts && (
             <button
               type="button"

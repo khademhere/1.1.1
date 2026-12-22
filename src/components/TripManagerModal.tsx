@@ -1,17 +1,27 @@
 import {
+  Building2,
+  Car,
   Check,
   Copy,
   Download,
   FolderPlus,
   Layers,
+  MountainSnow,
   Plus,
   RotateCcw,
   Trash2,
+  Umbrella,
   Upload,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { CurrencyCode, TripLibraryEntry, TripLibraryState } from '../types/trip';
+import type {
+  CurrencyCode,
+  TripLibraryEntry,
+  TripLibraryState,
+  TripState,
+} from '../types/trip';
 import {
   CURRENCIES,
   formatMinorUnits,
@@ -27,17 +37,41 @@ import {
   parseBackupJson,
   type CreateTripInput,
 } from '../utils/tripLibrary';
+import {
+  TRIP_STARTER_TEMPLATES,
+  buildTripFromTemplate,
+  type TripTemplateId,
+} from '../utils/tripTemplates';
+import { CrossTripBalancesPanel } from './CrossTripBalancesPanel';
+
+export type TripManagerTab = 'trips' | 'balances' | 'templates' | 'new';
 
 interface TripManagerModalProps {
   isOpen: boolean;
+  initialTab?: TripManagerTab;
   library: TripLibraryState;
+  currentUserUid?: string | null;
   onClose: () => void;
   onSwitchTrip: (tripId: string) => void;
   onCreateTrip: (input: CreateTripInput) => void;
+  onCreateFromTemplate?: (trip: TripState) => void;
   onAddSampleTrip: () => void;
   onDuplicateTrip: (tripId: string) => void;
   onDeleteTrip: (tripId: string) => void;
   onImportTrips: (trips: ReturnType<typeof parseBackupJson> extends infer R ? R extends { ok: true; trips: infer T } ? T : never : never) => void;
+}
+
+function getTemplateIcon(id: TripTemplateId) {
+  switch (id) {
+    case 'road-trip':
+      return Car;
+    case 'beach-villa':
+      return Umbrella;
+    case 'city-break':
+      return Building2;
+    case 'ski-weekend':
+      return MountainSnow;
+  }
 }
 
 function downloadJsonFile(data: unknown, filename: string) {
@@ -55,22 +89,32 @@ function downloadJsonFile(data: unknown, filename: string) {
 
 export function TripManagerModal({
   isOpen,
+  initialTab = 'trips',
   library,
+  currentUserUid = null,
   onClose,
   onSwitchTrip,
   onCreateTrip,
+  onCreateFromTemplate,
   onAddSampleTrip,
   onDuplicateTrip,
   onDeleteTrip,
   onImportTrips,
 }: TripManagerModalProps) {
-  const [activeTab, setActiveTab] = useState<'trips' | 'new'>('trips');
+  const [activeTab, setActiveTab] = useState<TripManagerTab>(initialTab);
   const [tripName, setTripName] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [startDate, setStartDate] = useState(getTodayIsoDate);
   const [endDate, setEndDate] = useState(getTodayIsoDate);
   const [budgetInput, setBudgetInput] = useState('');
   const [friendsInput, setFriendsInput] = useState('Maya, Liam, Priya');
+  const [selectedTemplateId, setSelectedTemplateId] =
+    useState<TripTemplateId>('road-trip');
+  const [templateTripName, setTemplateTripName] = useState('');
+  const [templateCurrency, setTemplateCurrency] = useState<CurrencyCode>('USD');
+  const [templateStartDate, setTemplateStartDate] = useState(getTodayIsoDate);
+  const [templateBudgetInput, setTemplateBudgetInput] = useState('');
+  const [templateFriendsInput, setTemplateFriendsInput] = useState('Maya, Liam, Priya, Noah');
   const [formError, setFormError] = useState<string | null>(null);
   const [backupNotice, setBackupNotice] = useState<{
     kind: 'success' | 'error';
@@ -79,9 +123,23 @@ export function TripManagerModal({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const applyTemplateDefaults = (templateId: TripTemplateId, baseStart?: string) => {
+    const tpl =
+      TRIP_STARTER_TEMPLATES.find((t) => t.id === templateId) ??
+      TRIP_STARTER_TEMPLATES[0];
+    setSelectedTemplateId(tpl.id);
+    setTemplateTripName(tpl.defaultTripName);
+    setTemplateCurrency(tpl.defaultCurrency);
+    setTemplateStartDate(baseStart ?? getTodayIsoDate());
+    const divisor = CURRENCIES[tpl.defaultCurrency].decimals === 0 ? 1 : 100;
+    setTemplateBudgetInput(String(tpl.defaultBudgetMinor / divisor));
+    setTemplateFriendsInput(tpl.defaultFriends.join(', '));
+    setFormError(null);
+  };
+
   useEffect(() => {
     if (!isOpen) return;
-    setActiveTab('trips');
+    setActiveTab(initialTab);
     setFormError(null);
     setBackupNotice(null);
     const today = getTodayIsoDate();
@@ -91,7 +149,8 @@ export function TripManagerModal({
     setEndDate(weekLater.toISOString().slice(0, 10));
     setTripName('');
     setBudgetInput('');
-  }, [isOpen]);
+    applyTemplateDefaults('road-trip', today);
+  }, [isOpen, initialTab]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -143,6 +202,47 @@ export function TripManagerModal({
       budgetLimitMinor,
       friendNames,
     });
+    onClose();
+  };
+
+  const handleTemplateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCreateFromTemplate) return;
+    const trimmedName = templateTripName.trim();
+    if (!trimmedName) {
+      setFormError('Enter a name for the trip.');
+      return;
+    }
+    const friendNames = templateFriendsInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    if (friendNames.length === 0) {
+      setFormError('Add at least one traveler name (comma-separated).');
+      return;
+    }
+
+    let budgetLimitMinor: number | undefined;
+    if (templateBudgetInput.trim()) {
+      const parsed = parseAmountToMinorUnits(
+        templateBudgetInput.trim(),
+        templateCurrency,
+      );
+      if (parsed === null) {
+        setFormError('Enter a valid positive budget amount or leave blank.');
+        return;
+      }
+      budgetLimitMinor = parsed;
+    }
+
+    const builtTrip = buildTripFromTemplate(selectedTemplateId, {
+      tripName: trimmedName,
+      currency: templateCurrency,
+      startDate: templateStartDate,
+      friendNames,
+      budgetLimitMinor,
+    });
+    onCreateFromTemplate(builtTrip);
     onClose();
   };
 
@@ -236,12 +336,13 @@ export function TripManagerModal({
           <div
             role="tablist"
             aria-label="Trip manager sections"
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 p-0.5 text-xs"
+            className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-200/70 p-0.5 text-xs"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'trips'}
+              data-testid="tab-saved-trips"
               onClick={() => setActiveTab('trips')}
               className={`rounded-md px-3 py-1 font-medium transition-colors whitespace-nowrap ${
                 activeTab === 'trips'
@@ -251,6 +352,37 @@ export function TripManagerModal({
             >
               Saved Trips ({library.trips.length})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'balances'}
+              data-testid="tab-cross-trip-balances"
+              onClick={() => setActiveTab('balances')}
+              className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition-colors whitespace-nowrap ${
+                activeTab === 'balances'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Wallet className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+              <span>Who Owes Me</span>
+            </button>
+            {onCreateFromTemplate && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'templates'}
+                data-testid="tab-trip-templates"
+                onClick={() => setActiveTab('templates')}
+                className={`rounded-md px-3 py-1 font-medium transition-colors whitespace-nowrap ${
+                  activeTab === 'templates'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Templates ({TRIP_STARTER_TEMPLATES.length})
+              </button>
+            )}
             <button
               type="button"
               role="tab"
@@ -437,6 +569,189 @@ export function TripManagerModal({
                   <span>Add Kyoto Sample Trip</span>
                 </button>
               </div>
+            </div>
+          ) : activeTab === 'balances' ? (
+            <CrossTripBalancesPanel
+              library={library}
+              currentUserUid={currentUserUid}
+              onOpenTrip={(tripId) => {
+                onSwitchTrip(tripId);
+                onClose();
+              }}
+            />
+          ) : activeTab === 'templates' && onCreateFromTemplate ? (
+            <div className="space-y-4" data-testid="trip-templates-panel">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {TRIP_STARTER_TEMPLATES.map((tpl) => {
+                  const Icon = getTemplateIcon(tpl.id);
+                  const isSelected = selectedTemplateId === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => applyTemplateDefaults(tpl.id, templateStartDate)}
+                      data-testid={`template-card-${tpl.id}`}
+                      className={`flex flex-col rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        isSelected
+                          ? 'border-blue-600 bg-blue-50/40'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border ${
+                            isSelected
+                              ? 'border-blue-200 bg-white text-blue-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          <Icon className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <span className="font-mono text-[11px] font-medium text-slate-500 tabular-nums">
+                          {tpl.durationDays} days ·{' '}
+                          {formatMinorUnits(tpl.defaultBudgetMinor, tpl.defaultCurrency)}
+                        </span>
+                      </div>
+                      <h3 className="mt-2.5 font-display text-sm font-semibold text-slate-900">
+                        {tpl.name}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-slate-500">{tpl.tagline}</p>
+                      <p className="mt-2 text-[11px] text-slate-500 tabular-nums">
+                        {tpl.milestones.length} stops · {tpl.checklist.length} prep items ·{' '}
+                        {tpl.splitPresetSeeds.length} split presets
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <form
+                onSubmit={handleTemplateSubmit}
+                data-testid="template-customize-form"
+                className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                  <div className="sm:col-span-7">
+                    <label
+                      htmlFor="tpl-trip-name"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Trip name
+                    </label>
+                    <input
+                      id="tpl-trip-name"
+                      type="text"
+                      value={templateTripName}
+                      onChange={(e) => {
+                        setTemplateTripName(e.target.value);
+                        if (formError) setFormError(null);
+                      }}
+                      maxLength={64}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor="tpl-trip-start"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Start date
+                    </label>
+                    <input
+                      id="tpl-trip-start"
+                      type="date"
+                      value={templateStartDate}
+                      onChange={(e) => setTemplateStartDate(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="tpl-trip-currency"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Currency
+                    </label>
+                    <select
+                      id="tpl-trip-currency"
+                      value={templateCurrency}
+                      onChange={(e) =>
+                        setTemplateCurrency(e.target.value as CurrencyCode)
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    >
+                      {Object.values(CURRENCIES).map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor="tpl-trip-budget"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Budget cap
+                    </label>
+                    <input
+                      id="tpl-trip-budget"
+                      type="text"
+                      inputMode="decimal"
+                      value={templateBudgetInput}
+                      onChange={(e) => setTemplateBudgetInput(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor="tpl-trip-friends"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Travelers
+                    </label>
+                    <input
+                      id="tpl-trip-friends"
+                      type="text"
+                      value={templateFriendsInput}
+                      onChange={(e) => {
+                        setTemplateFriendsInput(e.target.value);
+                        if (formError) setFormError(null);
+                      }}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                  </div>
+                </div>
+
+                {formError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800"
+                  >
+                    {formError}
+                  </p>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('trips')}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="submit"
+                    data-testid="create-from-template-submit"
+                    className="rounded-lg bg-blue-700 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    Create from Template
+                  </button>
+                </div>
+              </form>
             </div>
           ) : (
             <form onSubmit={handleCreateSubmit} className="space-y-4" data-testid="create-trip-form">

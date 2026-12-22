@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityFeedPanel, RecentActivityPreview } from './components/ActivityFeedPanel';
 import { BalancesPanel } from './components/BalancesPanel';
 import { CloudShareModal } from './components/CloudShareModal';
+import { CommandPalette } from './components/CommandPalette';
 import { CsvImportModal } from './components/CsvImportModal';
 import { CurrencyConverterModal } from './components/CurrencyConverterModal';
 import { ExpenseModal } from './components/ExpenseModal';
@@ -31,7 +32,10 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { TopBar, type WorkspaceView } from './components/TopBar';
 import { TransfersPanel } from './components/TransfersPanel';
 import { TripHeader } from './components/TripHeader';
-import { TripManagerModal } from './components/TripManagerModal';
+import {
+  TripManagerModal,
+  type TripManagerTab,
+} from './components/TripManagerModal';
 import { TripMapView } from './components/TripMapView';
 import { TripPollsPanel } from './components/TripPollsPanel';
 import { TripRecapModal } from './components/TripRecapModal';
@@ -93,6 +97,10 @@ import {
   unassignDeletedFriendFromChecklist,
 } from './utils/checklist';
 import { sanitizeBudgetLimitMinor, sanitizeCategoryBudgets } from './utils/budget';
+import {
+  isCommandPaletteShortcut,
+  type CommandItem,
+} from './utils/commandPalette';
 import { formatMinorUnits, getCurrencyConfig } from './utils/currency';
 import { mapMilestoneKindToExpenseCategory } from './utils/itinerary';
 import {
@@ -251,6 +259,9 @@ export default function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [tripManagerOpen, setTripManagerOpen] = useState(false);
+  const [tripManagerInitialTab, setTripManagerInitialTab] =
+    useState<TripManagerTab>('trips');
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [converterOpen, setConverterOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
@@ -1906,7 +1917,9 @@ export default function App() {
   useEffect(() => {
     const anyModalOpen =
       modalOpen ||
+      csvImportOpen ||
       tripManagerOpen ||
+      commandPaletteOpen ||
       cloudSyncOpen ||
       converterOpen ||
       pdfModalOpen ||
@@ -1916,6 +1929,11 @@ export default function App() {
       Boolean(settlementModalTarget);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isCommandPaletteShortcut(e)) {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
       if (anyModalOpen) return;
       if (shouldIgnoreKeyboardShortcut(e, e.target)) return;
 
@@ -1934,7 +1952,7 @@ export default function App() {
         return;
       }
       const lower = key.toLowerCase();
-      if (lower === 'n' && trip.friends.length > 0) {
+      if (lower === 'n' && !isTripLocked && trip.friends.length > 0) {
         e.preventDefault();
         setAutoStartCamera(false);
         setEditingExpense(null);
@@ -1944,7 +1962,7 @@ export default function App() {
         setModalOpen(true);
         return;
       }
-      if (lower === 's' && trip.friends.length > 0) {
+      if (lower === 's' && !isTripLocked && trip.friends.length > 0) {
         e.preventDefault();
         setEditingExpense(null);
         setEditingRecurring(null);
@@ -1954,7 +1972,7 @@ export default function App() {
         setModalOpen(true);
         return;
       }
-      if (lower === 'q') {
+      if (lower === 'q' && !isTripLocked) {
         e.preventDefault();
         setActiveView('ledger');
         setTimeout(() => {
@@ -1975,7 +1993,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     modalOpen,
+    csvImportOpen,
     tripManagerOpen,
+    commandPaletteOpen,
     cloudSyncOpen,
     converterOpen,
     pdfModalOpen,
@@ -1983,6 +2003,7 @@ export default function App() {
     shortcutsOpen,
     payQrTransfer,
     settlementModalTarget,
+    isTripLocked,
     trip.friends.length,
   ]);
 
@@ -2095,6 +2116,8 @@ export default function App() {
 
   const clearActiveModals = () => {
     setModalOpen(false);
+    setCsvImportOpen(false);
+    setCommandPaletteOpen(false);
     setAutoStartCamera(false);
     setEditingExpense(null);
     setEditingRecurring(null);
@@ -2114,6 +2137,17 @@ export default function App() {
     const newTrip = createNewTripState(input, todayStr);
     setLibrary((prev) => addTripToLibrary(prev, newTrip).library);
     setActiveView('ledger');
+  };
+
+  const handleCreateFromTemplate = (templateTrip: TripState) => {
+    clearActiveModals();
+    setLibrary((prev) => addTripToLibrary(prev, templateTrip).library);
+    setActiveView('ledger');
+  };
+
+  const openTripManagerTab = (tab: TripManagerTab) => {
+    setTripManagerInitialTab(tab);
+    setTripManagerOpen(true);
   };
 
   const handleAddSampleTrip = () => {
@@ -2225,6 +2259,182 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const commandItems: CommandItem[] = [
+    {
+      id: 'nav-ledger',
+      category: 'Navigate',
+      label: 'Ledger & Splits',
+      subtitle: 'Receipts, balances, and minimum transfers',
+      keywords: ['home', 'expenses', 'balances', 'settle'],
+      onSelect: () => setActiveView('ledger'),
+    },
+    {
+      id: 'nav-map',
+      category: 'Navigate',
+      label: 'Trip Map',
+      subtitle: 'Pinned receipts, itinerary stops, and route',
+      keywords: ['geo', 'leaflet', 'pins', 'cities'],
+      onSelect: () => setActiveView('map'),
+    },
+    {
+      id: 'nav-itinerary',
+      category: 'Navigate',
+      label: 'Itinerary Planner',
+      subtitle: 'Day-by-day schedule, budgets, and photos',
+      keywords: ['timeline', 'days', 'stops', 'schedule'],
+      onSelect: () => setActiveView('timeline'),
+    },
+    {
+      id: 'nav-packing',
+      category: 'Navigate',
+      label: 'Packing & Prep',
+      subtitle: 'Shared packing list and assignments',
+      keywords: ['checklist', 'todo'],
+      onSelect: () => setActiveView('packing'),
+    },
+    {
+      id: 'nav-polls',
+      category: 'Navigate',
+      label: 'Group Polls',
+      subtitle: 'Vote on restaurants, activities, and dates',
+      keywords: ['vote', 'decide'],
+      onSelect: () => setActiveView('polls'),
+    },
+    {
+      id: 'nav-activity',
+      category: 'Navigate',
+      label: 'Activity Feed',
+      subtitle: 'Recent trip edits and undo history',
+      keywords: ['log', 'history', 'undo'],
+      onSelect: () => setActiveView('activity'),
+    },
+    {
+      id: 'act-add-expense',
+      category: 'Actions',
+      label: 'Add Expense',
+      subtitle: 'Log a new shared receipt',
+      shortcut: 'N',
+      keywords: ['new', 'receipt', 'split'],
+      disabled: isTripLocked || trip.friends.length === 0,
+      onSelect: handleOpenAddExpense,
+    },
+    {
+      id: 'act-scan-receipt',
+      category: 'Actions',
+      label: 'Scan Receipt Photo',
+      subtitle: 'Auto-extract items, currency, and location',
+      shortcut: 'S',
+      keywords: ['camera', 'ocr', 'ai'],
+      disabled: isTripLocked || trip.friends.length === 0,
+      onSelect: handleOpenScanExpense,
+    },
+    {
+      id: 'act-import-csv',
+      category: 'Actions',
+      label: 'Import Bank or Card CSV',
+      subtitle: 'Bulk import statement rows with duplicate checks',
+      keywords: ['upload', 'bulk', 'statement'],
+      disabled: isTripLocked || trip.friends.length === 0,
+      onSelect: () => setCsvImportOpen(true),
+    },
+    {
+      id: 'act-cross-trip',
+      category: 'Actions',
+      label: 'Who Owes Me Dashboard',
+      subtitle: 'Consolidated net balances across all trips',
+      keywords: ['cross-trip', 'owes', 'owed', 'balances'],
+      onSelect: () => openTripManagerTab('balances'),
+    },
+    {
+      id: 'act-templates',
+      category: 'Actions',
+      label: 'New Trip from Template',
+      subtitle: 'Road Trip, Beach Villa, City Break, or Ski Weekend',
+      keywords: ['starter', 'preset', 'create'],
+      onSelect: () => openTripManagerTab('templates'),
+    },
+    {
+      id: 'act-fx',
+      category: 'Actions',
+      label: 'FX Currency Converter',
+      subtitle: 'Convert amounts with live rates',
+      keywords: ['exchange', 'rate', 'currency'],
+      onSelect: () => setConverterOpen(true),
+    },
+    {
+      id: 'act-recap',
+      category: 'Actions',
+      label: 'Trip Wrap-Up Recap Card',
+      subtitle: 'Shareable highlights and final balances',
+      shortcut: 'R',
+      keywords: ['summary', 'share'],
+      onSelect: () => setRecapOpen(true),
+    },
+    {
+      id: 'act-export-csv',
+      category: 'Actions',
+      label: 'Export Ledger CSV',
+      subtitle: 'Download current trip receipts as spreadsheet',
+      keywords: ['download', 'spreadsheet'],
+      disabled: trip.expenses.length === 0,
+      onSelect: handleExportCsv,
+    },
+    {
+      id: 'act-export-pdf',
+      category: 'Actions',
+      label: 'Export Trip PDF Report',
+      subtitle: 'Print-ready balances, transfers, and receipts',
+      keywords: ['print', 'report'],
+      onSelect: () => setPdfModalOpen(true),
+    },
+    {
+      id: 'act-cloud',
+      category: 'Actions',
+      label: 'Cloud Sync & Sharing',
+      subtitle: 'Sign in, publish, or join a shared trip',
+      keywords: ['firebase', 'invite', 'share'],
+      onSelect: () => setCloudSyncOpen(true),
+    },
+    ...library.trips.map<CommandItem>((entry) => ({
+      id: `trip-${entry.id}`,
+      category: 'Trips',
+      label: entry.trip.tripName,
+      subtitle:
+        entry.id === library.activeTripId
+          ? `Active trip · ${entry.trip.currency}`
+          : `Switch trip · ${entry.trip.currency}`,
+      keywords: [entry.trip.currency, entry.trip.isLocked ? 'locked' : 'open'],
+      onSelect: () => handleSwitchTrip(entry.id),
+    })),
+    ...trip.expenses
+      .filter((exp) => !exp.isSettlement && !exp.recurringId)
+      .slice(0, 12)
+      .map<CommandItem>((exp) => ({
+        id: `receipt-${exp.id}`,
+        category: 'Receipts',
+        label: exp.description,
+        subtitle: `${formatMinorUnits(exp.amountMinor, trip.currency)} · ${exp.date}`,
+        keywords: [exp.category, exp.location?.city ?? ''],
+        onSelect: () => {
+          setActiveView('ledger');
+          if (!isTripLocked) {
+            handleEditExpense(exp);
+          }
+        },
+      })),
+    ...(trip.milestones ?? []).slice(0, 10).map<CommandItem>((ms) => ({
+      id: `stop-${ms.id}`,
+      category: 'Itinerary',
+      label: ms.title,
+      subtitle: `${ms.date}${ms.location ? ` · ${ms.location}` : ''}`,
+      keywords: [ms.city ?? '', ms.kind],
+      onSelect: () => {
+        setFocusItineraryDate(ms.date);
+        setActiveView('timeline');
+      },
+    })),
+  ];
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col print:block print:min-h-0 print:bg-white">
       <div className="print:hidden">
@@ -2232,6 +2442,7 @@ export default function App() {
           activeView={activeView}
           onSelectView={setActiveView}
           onOpenAddExpense={handleOpenAddExpense}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           disabledAdd={isTripLocked || trip.friends.length === 0}
         />
@@ -2264,7 +2475,7 @@ export default function App() {
           isSignedIn={Boolean(user)}
           onClaimFriend={handleClaimFriend}
           onSwitchTrip={handleSwitchTrip}
-          onOpenTripManager={() => setTripManagerOpen(true)}
+          onOpenTripManager={() => openTripManagerTab('trips')}
           onOpenCloudSync={() => setCloudSyncOpen(true)}
           onUpdateTripName={handleUpdateTripName}
           onUpdateTripDates={handleUpdateTripDates}
@@ -2607,14 +2818,23 @@ export default function App() {
 
       <TripManagerModal
         isOpen={tripManagerOpen}
+        initialTab={tripManagerInitialTab}
         library={library}
+        currentUserUid={user?.uid}
         onClose={() => setTripManagerOpen(false)}
         onSwitchTrip={handleSwitchTrip}
         onCreateTrip={handleCreateTrip}
+        onCreateFromTemplate={handleCreateFromTemplate}
         onAddSampleTrip={handleAddSampleTrip}
         onDuplicateTrip={handleDuplicateTrip}
         onDeleteTrip={handleDeleteTrip}
         onImportTrips={handleImportTrips}
+      />
+
+      <CommandPalette
+        isOpen={commandPaletteOpen}
+        items={commandItems}
+        onClose={() => setCommandPaletteOpen(false)}
       />
 
       <CloudShareModal

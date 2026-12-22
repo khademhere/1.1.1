@@ -219,6 +219,12 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcutDef[] = [
     group: 'Navigate',
   },
   {
+    key: 'Cmd+K',
+    label: '⌘K / Ctrl+K',
+    description: 'Open command palette',
+    group: 'Navigate',
+  },
+  {
     key: '?',
     label: '?',
     description: 'Show keyboard shortcuts',
