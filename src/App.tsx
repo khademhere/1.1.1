@@ -26,8 +26,10 @@ import { PaymentQrModal } from './components/PaymentQrModal';
 import { PdfExportModal } from './components/PdfExportModal';
 import { PhotoGalleryModal } from './components/PhotoGalleryModal';
 import { PocketSheetModal } from './components/PocketSheetModal';
+import { PreLockAuditModal } from './components/PreLockAuditModal';
 import { QuickExpenseBar } from './components/QuickExpenseBar';
 import { ReceiptsSection } from './components/ReceiptsSection';
+import { TimezoneClockWidget } from './components/TimezoneClockWidget';
 import {
   SettlementPaymentModal,
   buildTargetFromTransfer,
@@ -109,7 +111,20 @@ import {
   computeCashPoolSummary,
   normalizeCashPoolEntries,
 } from './utils/cashPool';
+import {
+  foldCashPoolIntoBalances,
+  pickDefaultCashPoolCustodian,
+} from './utils/cashPoolReconciliation';
 import { buildUnifiedPhotoGallery } from './utils/photoGallery';
+import {
+  detectLocalTimezone,
+  guessDestinationTimezone,
+  isValidIanaTimezone,
+} from './utils/timezoneClock';
+import {
+  buildPreLockAuditReport,
+  type TripAuditIssue,
+} from './utils/tripAudit';
 import {
   isCommandPaletteShortcut,
   type CommandItem,
@@ -290,6 +305,59 @@ export default function App() {
   const [cashPoolOpen, setCashPoolOpen] = useState(false);
   const [photoGalleryOpen, setPhotoGalleryOpen] = useState(false);
   const [pocketSheetOpen, setPocketSheetOpen] = useState(false);
+  const [preLockAuditOpen, setPreLockAuditOpen] = useState(false);
+  const [includeCashPoolByTrip, setIncludeCashPoolByTrip] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem('wayfare-split:pool-reconcile-v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, boolean>)
+        : {};
+    } catch {
+      return {};
+    }
+  });
+  const [custodianByTrip, setCustodianByTrip] = useState<Record<string, string>>(() => {
+    try {
+      const raw = window.localStorage.getItem('wayfare-split:pool-custodian-v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, string>)
+        : {};
+    } catch {
+      return {};
+    }
+  });
+  const [homeTz, setHomeTz] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem('wayfare-split:home-tz-v1');
+      if (saved && isValidIanaTimezone(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return detectLocalTimezone();
+  });
+  const [destTzByTrip, setDestTzByTrip] = useState<Record<string, string>>(() => {
+    try {
+      const raw = window.localStorage.getItem('wayfare-split:dest-tz-v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, string>)
+        : {};
+    } catch {
+      return {};
+    }
+  });
+  const [use24HourClock, setUse24HourClock] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('wayfare-split:clock-24h-v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference);
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(getSystemPrefersDark);
   const isDark = resolveIsDark(themePreference, systemPrefersDark);
@@ -650,15 +718,125 @@ export default function App() {
     [trip.expenses, todayStr, previousBaseline],
   );
 
+  const cashPoolSummary = useMemo(
+    () => computeCashPoolSummary(trip.cashPoolEntries ?? [], trip.friends),
+    [trip.cashPoolEntries, trip.friends],
+  );
+
+  const includeCashPoolInSettlement = Boolean(
+    cashPoolSummary.entryCount > 0 && includeCashPoolByTrip[activeTripEntry.id],
+  );
+
+  const effectiveCashPoolCustodianId = useMemo(() => {
+    const saved = custodianByTrip[activeTripEntry.id];
+    if (saved && trip.friends.some((f) => f.id === saved)) return saved;
+    return pickDefaultCashPoolCustodian(cashPoolSummary, trip.friends);
+  }, [custodianByTrip, activeTripEntry.id, trip.friends, cashPoolSummary]);
+
   const balances = useMemo(
     () => computePersonBalances(trip.friends, trip.expenses),
     [trip.friends, trip.expenses],
   );
 
-  const transfers = useMemo(
-    () => computeMinimumTransfers(balances),
-    [balances],
+  const poolReconciliation = useMemo(
+    () =>
+      includeCashPoolInSettlement
+        ? foldCashPoolIntoBalances(
+            balances,
+            cashPoolSummary,
+            effectiveCashPoolCustodianId,
+          )
+        : null,
+    [
+      includeCashPoolInSettlement,
+      balances,
+      cashPoolSummary,
+      effectiveCashPoolCustodianId,
+    ],
   );
+
+  const effectiveBalances = poolReconciliation
+    ? poolReconciliation.adjustedBalances
+    : balances;
+
+  const transfers = useMemo(
+    () => computeMinimumTransfers(effectiveBalances),
+    [effectiveBalances],
+  );
+
+  const preLockAuditReport = useMemo(
+    () => buildPreLockAuditReport(trip, transfers, cashPoolSummary),
+    [trip, transfers, cashPoolSummary],
+  );
+
+  const activeDestTz = useMemo(() => {
+    const saved = destTzByTrip[activeTripEntry.id];
+    if (saved && isValidIanaTimezone(saved)) return saved;
+    return guessDestinationTimezone(trip);
+  }, [destTzByTrip, activeTripEntry.id, trip]);
+
+  const handleToggleIncludeCashPool = (next: boolean) => {
+    setIncludeCashPoolByTrip((prev) => {
+      const updated = { ...prev, [activeTripEntry.id]: next };
+      try {
+        window.localStorage.setItem(
+          'wayfare-split:pool-reconcile-v1',
+          JSON.stringify(updated),
+        );
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
+
+  const handleChangeCashPoolCustodian = (friendId: string) => {
+    setCustodianByTrip((prev) => {
+      const updated = { ...prev, [activeTripEntry.id]: friendId };
+      try {
+        window.localStorage.setItem(
+          'wayfare-split:pool-custodian-v1',
+          JSON.stringify(updated),
+        );
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
+
+  const handleChangeHomeTz = (tz: string) => {
+    setHomeTz(tz);
+    try {
+      window.localStorage.setItem('wayfare-split:home-tz-v1', tz);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleChangeDestTz = (tz: string) => {
+    setDestTzByTrip((prev) => {
+      const updated = { ...prev, [activeTripEntry.id]: tz };
+      try {
+        window.localStorage.setItem('wayfare-split:dest-tz-v1', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      return updated;
+    });
+  };
+
+  const handleToggle24HourClock = () => {
+    setUse24HourClock((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('wayfare-split:clock-24h-v1', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const categoryBreakdown = useMemo(
     () => computeCategoryBreakdown(trip.expenses),
@@ -682,10 +860,15 @@ export default function App() {
     [trip.expenses],
   );
 
-  const summaryText = useMemo(
-    () => buildSettlementSummaryText(trip, balances, transfers),
-    [trip, balances, transfers],
-  );
+  const summaryText = useMemo(() => {
+    const base = buildSettlementSummaryText(trip, effectiveBalances, transfers);
+    if (!includeCashPoolInSettlement || !poolReconciliation) return base;
+    const envelopeLine = `Includes cash pool reconciliation (envelope balance ${formatMinorUnits(
+      poolReconciliation.envelopeBalanceMinor,
+      trip.currency,
+    )} held by ${poolReconciliation.custodianName}).`;
+    return `${base}\n\n${envelopeLine}`;
+  }, [trip, effectiveBalances, transfers, includeCashPoolInSettlement, poolReconciliation]);
 
   const tripDates = useMemo(() => {
     const fallback = deriveDefaultTripDates(trip.expenses, todayStr);
@@ -1560,11 +1743,6 @@ export default function App() {
       }
     }
   };
-
-  const cashPoolSummary = useMemo(
-    () => computeCashPoolSummary(trip.cashPoolEntries ?? [], trip.friends),
-    [trip.cashPoolEntries, trip.friends],
-  );
 
   const unifiedPhotoCount = useMemo(
     () =>
@@ -2608,6 +2786,17 @@ export default function App() {
       onSelect: () => setPocketSheetOpen(true),
     },
     {
+      id: 'act-pre-lock-audit',
+      category: 'Actions',
+      label: 'Pre-Lock Trip Audit',
+      subtitle:
+        preLockAuditReport.totalIssueCount > 0
+          ? `${preLockAuditReport.totalIssueCount} ${preLockAuditReport.totalIssueCount === 1 ? 'item' : 'items'} to review before locking`
+          : 'All checks clear — ready to lock trip',
+      keywords: ['audit', 'lock', 'duplicate', 'unsplit', 'check', 'verify'],
+      onSelect: () => setPreLockAuditOpen(true),
+    },
+    {
       id: 'act-toggle-theme',
       category: 'Actions',
       label: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
@@ -2712,6 +2901,7 @@ export default function App() {
           lockedByName={trip.lockedByName}
           canUnlockTrip={canUnlockTrip}
           onLockTrip={handleLockTrip}
+          onOpenPreLockAudit={() => setPreLockAuditOpen(true)}
           onUnlockTrip={handleUnlockTrip}
         />
 
@@ -2831,6 +3021,15 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <TimezoneClockWidget
+              homeTz={homeTz}
+              destTz={activeDestTz}
+              use24Hour={use24HourClock}
+              onChangeHomeTz={handleChangeHomeTz}
+              onChangeDestTz={handleChangeDestTz}
+              onToggle24Hour={handleToggle24HourClock}
+            />
+
             <button
               type="button"
               data-testid="open-cash-pool-button"
@@ -3033,6 +3232,12 @@ export default function App() {
                   isLocked={isTripLocked}
                   onMarkPaid={handleMarkPaid}
                   onOpenPayQr={setPayQrTransfer}
+                  cashPoolEntryCount={cashPoolSummary.entryCount}
+                  cashPoolBalanceMinor={cashPoolSummary.balanceRemainingMinor}
+                  includeCashPool={includeCashPoolInSettlement}
+                  onToggleIncludeCashPool={handleToggleIncludeCashPool}
+                  cashPoolCustodianId={effectiveCashPoolCustodianId}
+                  onChangeCashPoolCustodian={handleChangeCashPoolCustodian}
                 />
 
                 <BalancesPanel
@@ -3261,6 +3466,34 @@ export default function App() {
         trip={trip}
         hasCashPool={cashPoolSummary.entryCount > 0}
         cashPoolBalanceMinor={cashPoolSummary.balanceRemainingMinor}
+      />
+
+      <PreLockAuditModal
+        isOpen={preLockAuditOpen}
+        tripName={trip.tripName}
+        report={preLockAuditReport}
+        onClose={() => setPreLockAuditOpen(false)}
+        onConfirmLock={() => {
+          setPreLockAuditOpen(false);
+          handleLockTrip();
+        }}
+        onJumpToIssue={(issue: TripAuditIssue) => {
+          setPreLockAuditOpen(false);
+          if (issue.actionTarget === 'cash-pool') {
+            setCashPoolOpen(true);
+          } else if (issue.actionTarget === 'settle-up') {
+            setActiveView('ledger');
+            window.setTimeout(() => {
+              document.getElementById('settle-up')?.scrollIntoView({ behavior: 'smooth' });
+            }, 60);
+          } else if (issue.actionTarget === 'edit-expense' && issue.expenseId) {
+            const target = trip.expenses.find((e) => e.id === issue.expenseId);
+            if (target) {
+              setActiveView('ledger');
+              handleEditExpense(target);
+            }
+          }
+        }}
       />
 
       <TripRecapModal

@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Banknote,
   Check,
   CheckCircle2,
   Copy,
@@ -25,6 +26,12 @@ interface TransfersPanelProps {
   isLocked?: boolean;
   onMarkPaid: (transfer: Transfer) => void;
   onOpenPayQr?: (transfer: Transfer) => void;
+  cashPoolEntryCount?: number;
+  cashPoolBalanceMinor?: number;
+  includeCashPool?: boolean;
+  onToggleIncludeCashPool?: (next: boolean) => void;
+  cashPoolCustodianId?: string;
+  onChangeCashPoolCustodian?: (friendId: string) => void;
 }
 
 export function TransfersPanel({
@@ -37,6 +44,12 @@ export function TransfersPanel({
   isLocked = false,
   onMarkPaid,
   onOpenPayQr,
+  cashPoolEntryCount = 0,
+  cashPoolBalanceMinor = 0,
+  includeCashPool = false,
+  onToggleIncludeCashPool,
+  cashPoolCustodianId,
+  onChangeCashPoolCustodian,
 }: TransfersPanelProps) {
   const [copied, setCopied] = useState(false);
   const [copiedReminderId, setCopiedReminderId] = useState<string | null>(null);
@@ -109,6 +122,55 @@ export function TransfersPanel({
           )}
         </button>
       </div>
+
+      {cashPoolEntryCount > 0 && onToggleIncludeCashPool && (
+        <div
+          data-testid="cash-pool-reconcile-bar"
+          className={`flex flex-col gap-2 border-b border-slate-200 px-5 py-3 text-xs ${
+            includeCashPool ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : 'bg-slate-50/70 dark:bg-slate-800/40'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
+              <input
+                type="checkbox"
+                data-testid="toggle-reconcile-cash-pool"
+                checked={includeCashPool}
+                onChange={(e) => onToggleIncludeCashPool(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+              />
+              <Banknote className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+              <span>Include cash pool in settlements</span>
+            </label>
+            <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+              Kitty: {formatMinorUnits(cashPoolBalanceMinor, currency)}
+            </span>
+          </div>
+
+          {includeCashPool && cashPoolBalanceMinor !== 0 && friends.length > 0 && onChangeCashPoolCustodian && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+              <span>
+                {cashPoolBalanceMinor > 0
+                  ? 'Who holds the leftover cash?'
+                  : 'Who covered the overrun?'}
+              </span>
+              <select
+                data-testid="cash-pool-custodian-select"
+                aria-label="Cash pool custodian"
+                value={cashPoolCustodianId ?? friends[0].id}
+                onChange={(e) => onChangeCashPoolCustodian(e.target.value)}
+                className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                {friends.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
 
       {transfers.length === 0 ? (
         <div className="flex flex-col items-center px-5 py-8 text-center">

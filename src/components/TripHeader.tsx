@@ -87,6 +87,7 @@ interface TripHeaderProps {
   lockedByName?: string;
   canUnlockTrip?: boolean;
   onLockTrip?: () => void;
+  onOpenPreLockAudit?: () => void;
   onUnlockTrip?: () => void;
 }
 
@@ -127,6 +128,7 @@ export function TripHeader({
   lockedByName,
   canUnlockTrip = true,
   onLockTrip,
+  onOpenPreLockAudit,
   onUnlockTrip,
 }: TripHeaderProps) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -563,7 +565,9 @@ export function TripHeader({
                 <button
                   type="button"
                   onClick={() => {
-                    if (transferCount === 0) {
+                    if (onOpenPreLockAudit) {
+                      onOpenPreLockAudit();
+                    } else if (transferCount === 0) {
                       onLockTrip();
                     } else {
                       setShowLockConfirm((prev) => !prev);
