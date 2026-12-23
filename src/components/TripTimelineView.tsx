@@ -11,6 +11,7 @@ import {
   Navigation,
   Pencil,
   Plus,
+  Printer,
   ReceiptText,
   Search,
   Trash2,
@@ -71,6 +72,7 @@ interface TripTimelineViewProps {
   onDeleteMemoryPhoto: (photoId: string) => void;
   onEditExpense: (expense: Expense) => void;
   onOpenAddExpense: () => void;
+  onOpenPocketSheet?: () => void;
 }
 
 const EXPENSE_ICON_MAP: Record<ExpenseCategory, typeof BedDouble> = {
@@ -98,6 +100,7 @@ export function TripTimelineView({
   onDeleteMemoryPhoto,
   onEditExpense,
   onOpenAddExpense,
+  onOpenPocketSheet,
 }: TripTimelineViewProps) {
   const [activeOnly, setActiveOnly] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -367,6 +370,18 @@ export function TripTimelineView({
                 className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               />
             </div>
+
+            {onOpenPocketSheet && (
+              <button
+                type="button"
+                onClick={onOpenPocketSheet}
+                data-testid="open-pocket-sheet-button"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Pocket Sheet</span>
+              </button>
+            )}
 
             <button
               type="button"

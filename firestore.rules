@@ -90,6 +90,7 @@ service cloud.firestore {
           'polls',
           'memberProfiles',
           'activityLog',
+          'cashPoolEntries',
           'isLocked',
           'lockedAt',
           'lockedByUid',
@@ -131,6 +132,7 @@ service cloud.firestore {
         && (!('polls' in data) || (data.polls is list && data.polls.size() <= 40))
         && (!('memberProfiles' in data) || (data.memberProfiles is map && data.memberProfiles.size() <= 25))
         && (!('activityLog' in data) || (data.activityLog is list && data.activityLog.size() <= 40))
+        && (!('cashPoolEntries' in data) || (data.cashPoolEntries is list && data.cashPoolEntries.size() <= 120 && (data.cashPoolEntries.size() == 0 || data.cashPoolEntries[0] is map)))
         && (!('isLocked' in data) || data.isLocked is bool)
         && (!('lockedAt' in data) || (data.lockedAt is string && data.lockedAt.size() >= 1 && data.lockedAt.size() <= 40))
         && (!('lockedByUid' in data) || isValidId(data.lockedByUid))
@@ -341,6 +343,7 @@ service cloud.firestore {
             'polls',
             'memberProfiles',
             'activityLog',
+            'cashPoolEntries',
             'updatedAt'
           ])
         ) ||

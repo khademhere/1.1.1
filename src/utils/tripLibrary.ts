@@ -14,6 +14,7 @@ import { normalizePolls } from './polls';
 import { normalizeActivityLog, normalizeMemberProfiles } from './activityLog';
 import { normalizeMilestones, sanitizeTripLockMetadata } from './itinerary';
 import { normalizeCustomCategories } from './customCategories';
+import { normalizeCashPoolEntries } from './cashPool';
 import { normalizeSplitPresets } from './splitPresets';
 import {
   addDaysIso,
@@ -154,6 +155,14 @@ export function normalizeTripState(
     polls,
     memberProfiles,
     activityLog,
+    cashPoolEntries: (() => {
+      const normalized = normalizeCashPoolEntries(
+        rawTrip.cashPoolEntries,
+        validFriendIds,
+        todayStr,
+      );
+      return normalized.length > 0 ? normalized : undefined;
+    })(),
     isLocked: lockMeta.isLocked,
     lockedAt: lockMeta.lockedAt,
     lockedByUid: lockMeta.lockedByUid,

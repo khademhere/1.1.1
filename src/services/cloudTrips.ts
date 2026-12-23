@@ -133,6 +133,10 @@ function buildTripMetaDocFields(trip: TripState) {
     polls: (normalized.polls ?? []).slice(0, BLUEPRINT_LIMITS.pollsMax),
     memberProfiles: normalized.memberProfiles ?? {},
     activityLog: (normalized.activityLog ?? []).slice(0, BLUEPRINT_LIMITS.activityLogMax),
+    cashPoolEntries: (normalized.cashPoolEntries ?? []).slice(
+      0,
+      BLUEPRINT_LIMITS.cashPoolEntriesMax,
+    ),
     ...(normalized.isLocked
       ? {
           isLocked: true,
@@ -416,6 +420,9 @@ export function subscribeToUserCloudTrips(
               ? (data.memberProfiles as Record<string, string>)
               : {},
           activityLog: Array.isArray(data.activityLog) ? data.activityLog : [],
+          cashPoolEntries: Array.isArray(data.cashPoolEntries)
+            ? data.cashPoolEntries
+            : [],
           isLocked: data.isLocked === true ? true : undefined,
           lockedAt: typeof data.lockedAt === 'string' ? data.lockedAt : undefined,
           lockedByUid:
@@ -607,6 +614,7 @@ export async function syncCloudTripMetadata(
       polls: meta.polls ?? [],
       memberProfiles: meta.memberProfiles ?? {},
       activityLog: meta.activityLog ?? [],
+      cashPoolEntries: meta.cashPoolEntries ?? [],
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

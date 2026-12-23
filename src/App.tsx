@@ -1,8 +1,10 @@
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  Banknote,
   CalendarRange,
   CheckSquare,
   History,
+  Images,
   LayoutGrid,
   MapPin,
   Vote,
@@ -10,6 +12,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityFeedPanel, RecentActivityPreview } from './components/ActivityFeedPanel';
 import { BalancesPanel } from './components/BalancesPanel';
+import { CashPoolModal } from './components/CashPoolModal';
 import { CloudShareModal } from './components/CloudShareModal';
 import { CommandPalette } from './components/CommandPalette';
 import { CsvImportModal } from './components/CsvImportModal';
@@ -21,6 +24,8 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { PackingWorkspace } from './components/PackingWorkspace';
 import { PaymentQrModal } from './components/PaymentQrModal';
 import { PdfExportModal } from './components/PdfExportModal';
+import { PhotoGalleryModal } from './components/PhotoGalleryModal';
+import { PocketSheetModal } from './components/PocketSheetModal';
 import { QuickExpenseBar } from './components/QuickExpenseBar';
 import { ReceiptsSection } from './components/ReceiptsSection';
 import {
@@ -64,6 +69,7 @@ import {
   type CloudTripSummary,
 } from './services/cloudTrips';
 import type {
+  CashPoolEntry,
   ChecklistCategory,
   ChecklistItem,
   CurrencyCode,
@@ -99,6 +105,11 @@ import {
   unassignDeletedFriendFromChecklist,
 } from './utils/checklist';
 import { sanitizeBudgetLimitMinor, sanitizeCategoryBudgets } from './utils/budget';
+import {
+  computeCashPoolSummary,
+  normalizeCashPoolEntries,
+} from './utils/cashPool';
+import { buildUnifiedPhotoGallery } from './utils/photoGallery';
 import {
   isCommandPaletteShortcut,
   type CommandItem,
@@ -276,6 +287,9 @@ export default function App() {
     useState<TripManagerTab>('trips');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [customCategoriesOpen, setCustomCategoriesOpen] = useState(false);
+  const [cashPoolOpen, setCashPoolOpen] = useState(false);
+  const [photoGalleryOpen, setPhotoGalleryOpen] = useState(false);
+  const [pocketSheetOpen, setPocketSheetOpen] = useState(false);
   const [themePreference, setThemePreference] = useState<ThemePreference>(loadThemePreference);
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(getSystemPrefersDark);
   const isDark = resolveIsDark(themePreference, systemPrefersDark);
@@ -1547,6 +1561,63 @@ export default function App() {
     }
   };
 
+  const cashPoolSummary = useMemo(
+    () => computeCashPoolSummary(trip.cashPoolEntries ?? [], trip.friends),
+    [trip.cashPoolEntries, trip.friends],
+  );
+
+  const unifiedPhotoCount = useMemo(
+    () =>
+      buildUnifiedPhotoGallery(
+        trip.expenses,
+        trip.memoryPhotos ?? [],
+        trip.friends,
+        trip.currency,
+      ).length,
+    [trip.expenses, trip.memoryPhotos, trip.friends, trip.currency],
+  );
+
+  const handleAddCashPoolEntry = (
+    input: Omit<CashPoolEntry, 'id' | 'createdAt'>,
+  ) => {
+    if (isTripLocked) return;
+    const nowIso = new Date().toISOString();
+    const newEntry: CashPoolEntry = {
+      ...input,
+      id: `pool-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: nowIso,
+    };
+    const validFriendIds = new Set(trip.friends.map((f) => f.id));
+    const nextEntries = normalizeCashPoolEntries(
+      [newEntry, ...(trip.cashPoolEntries ?? [])],
+      validFriendIds,
+      todayStr,
+    );
+    const nextTrip: TripState = {
+      ...trip,
+      cashPoolEntries: nextEntries.length > 0 ? nextEntries : undefined,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    if (activeCloudTripId && user) {
+      syncMetadataForCloud(nextTrip);
+    }
+  };
+
+  const handleDeleteCashPoolEntry = (entryId: string) => {
+    if (isTripLocked) return;
+    const nextEntries = (trip.cashPoolEntries ?? []).filter(
+      (entry) => entry.id !== entryId,
+    );
+    const nextTrip: TripState = {
+      ...trip,
+      cashPoolEntries: nextEntries.length > 0 ? nextEntries : undefined,
+    };
+    setLibrary((prevLib) => updateActiveTrip(prevLib, () => nextTrip));
+    if (activeCloudTripId && user) {
+      syncMetadataForCloud(nextTrip);
+    }
+  };
+
   const handleAddChecklistItem = (input: {
     title: string;
     category: ChecklistCategory;
@@ -2510,6 +2581,33 @@ export default function App() {
       onSelect: () => setCustomCategoriesOpen(true),
     },
     {
+      id: 'act-cash-pool',
+      category: 'Actions',
+      label: 'Shared Cash Pool (Kitty)',
+      subtitle:
+        cashPoolSummary.entryCount > 0
+          ? `Balance ${formatMinorUnits(cashPoolSummary.balanceRemainingMinor, trip.currency)} · ${cashPoolSummary.entryCount} entries`
+          : 'Track pooled cash deposits and drawdowns',
+      keywords: ['cash', 'pool', 'kitty', 'deposit', 'drawdown', 'refund'],
+      onSelect: () => setCashPoolOpen(true),
+    },
+    {
+      id: 'act-photo-gallery',
+      category: 'Actions',
+      label: 'Trip Photo Gallery',
+      subtitle: `${unifiedPhotoCount} ${unifiedPhotoCount === 1 ? 'photo' : 'photos'} across receipts, proofs, and memories`,
+      keywords: ['gallery', 'photos', 'receipts', 'memories', 'proofs'],
+      onSelect: () => setPhotoGalleryOpen(true),
+    },
+    {
+      id: 'act-pocket-sheet',
+      category: 'Actions',
+      label: 'Printable Pocket Itinerary',
+      subtitle: 'Open compact booking sheet and schedule for printing',
+      keywords: ['print', 'pocket', 'itinerary', 'booking', 'sheet', 'pdf'],
+      onSelect: () => setPocketSheetOpen(true),
+    },
+    {
       id: 'act-toggle-theme',
       category: 'Actions',
       label: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
@@ -2618,7 +2716,7 @@ export default function App() {
         />
 
         {/* Workspace View Switcher Tabs */}
-        <div className="mt-6 flex items-center justify-between gap-4 border-b border-slate-200 pb-3">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
           <div
             role="tablist"
             aria-label="Trip workspace view"
@@ -2731,6 +2829,44 @@ export default function App() {
               </span>
             </button>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="open-cash-pool-button"
+              onClick={() => setCashPoolOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              <Banknote className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              <span>Cash Pool</span>
+              {cashPoolSummary.entryCount > 0 && (
+                <span
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                    cashPoolSummary.isOverdrawn
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  {formatMinorUnits(cashPoolSummary.balanceRemainingMinor, trip.currency)}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="open-photo-gallery-button"
+              onClick={() => setPhotoGalleryOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              <Images className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span>Photos</span>
+              {unifiedPhotoCount > 0 && (
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 tabular-nums">
+                  {unifiedPhotoCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
         {activeView === 'map' ? (
@@ -2779,6 +2915,7 @@ export default function App() {
               onDeleteMemoryPhoto={handleDeleteMemoryPhoto}
               onEditExpense={handleEditExpense}
               onOpenAddExpense={handleOpenAddExpense}
+              onOpenPocketSheet={() => setPocketSheetOpen(true)}
             />
           </div>
         ) : activeView === 'packing' ? (
@@ -3094,6 +3231,36 @@ export default function App() {
         transfers={transfers}
         categoryBreakdown={categoryBreakdown}
         onClose={() => setPdfModalOpen(false)}
+      />
+
+      <CashPoolModal
+        isOpen={cashPoolOpen}
+        onClose={() => setCashPoolOpen(false)}
+        entries={trip.cashPoolEntries ?? []}
+        friends={trip.friends}
+        currency={trip.currency}
+        defaultDate={todayStr}
+        isLocked={isTripLocked}
+        onAddEntry={handleAddCashPoolEntry}
+        onDeleteEntry={handleDeleteCashPoolEntry}
+      />
+
+      <PhotoGalleryModal
+        isOpen={photoGalleryOpen}
+        onClose={() => setPhotoGalleryOpen(false)}
+        expenses={trip.expenses}
+        memoryPhotos={trip.memoryPhotos ?? []}
+        friends={trip.friends}
+        currency={trip.currency}
+        tripName={trip.tripName}
+      />
+
+      <PocketSheetModal
+        isOpen={pocketSheetOpen}
+        onClose={() => setPocketSheetOpen(false)}
+        trip={trip}
+        hasCashPool={cashPoolSummary.entryCount > 0}
+        cashPoolBalanceMinor={cashPoolSummary.balanceRemainingMinor}
       />
 
       <TripRecapModal

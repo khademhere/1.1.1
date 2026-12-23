@@ -137,6 +137,10 @@
           "type": "array",
           "description": "Recent collaborative activity and reversible change log (bounded to 40)."
         },
+        "cashPoolEntries": {
+          "type": "array",
+          "description": "Shared trip cash kitty deposits, drawdowns, and refunds (bounded to 120)."
+        },
         "isLocked": {
           "type": "boolean",
           "description": "Whether the trip is locked read-only after settling up."

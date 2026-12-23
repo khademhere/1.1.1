@@ -270,6 +270,20 @@ export interface SplitPreset {
   splitPercentages?: Record<string, number>;
 }
 
+export type CashPoolEntryType = 'deposit' | 'drawdown' | 'refund';
+
+export interface CashPoolEntry {
+  id: string;
+  type: CashPoolEntryType;
+  amountMinor: number; // Positive integer minor units in trip base currency
+  date: string; // YYYY-MM-DD
+  description: string;
+  friendId?: string; // Contributor (deposit) or recipient (refund)
+  participantIds?: string[]; // Travelers sharing a drawdown
+  note?: string;
+  createdAt: string; // ISO timestamp
+}
+
 export interface TripState {
   tripName: string;
   currency: CurrencyCode;
@@ -288,6 +302,7 @@ export interface TripState {
   polls?: TripPoll[];
   memberProfiles?: Record<string, string>; // Firebase UID -> claimed Friend ID
   activityLog?: TripActivityEntry[]; // Bounded recent collaborative activity & undo history
+  cashPoolEntries?: CashPoolEntry[]; // Shared trip cash kitty deposits, drawdowns, and refunds
   isLocked?: boolean; // True when balances are settled and the trip is frozen read-only
   lockedAt?: string; // ISO timestamp when the trip was locked
   lockedByUid?: string; // Firebase UID of member who locked a cloud trip

@@ -18,6 +18,7 @@ export const BLUEPRINT_LIMITS = {
   activityLogMax: 40,
   splitPresetsMax: 12,
   customCategoriesMax: 16,
+  cashPoolEntriesMax: 120,
   locationLabelMax: 100,
   locationCityMax: 60,
   locationCountryMax: 60,
