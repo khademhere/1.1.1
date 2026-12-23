@@ -119,6 +119,7 @@ export function buildPreLockAuditReport(
     for (let j = i + 1; j < nonSettlements.length; j += 1) {
       const a: Expense = nonSettlements[i];
       const b: Expense = nonSettlements[j];
+      if (Boolean(a.isRefund) !== Boolean(b.isRefund)) continue;
       if (a.amountMinor !== b.amountMinor) continue;
       if (a.recurringId && b.recurringId && a.recurringId === b.recurringId) continue;
 

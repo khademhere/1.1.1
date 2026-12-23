@@ -194,6 +194,7 @@ function buildExpenseDocFields(
         : undefined,
     date: expense.date,
     isSettlement: expense.isSettlement,
+    isRefund: expense.isRefund ? true : undefined,
     originalCurrency: expense.originalCurrency,
     originalAmountMinor: expense.originalAmountMinor,
     exchangeRate: expense.exchangeRate,
@@ -512,6 +513,7 @@ export function subscribeToCloudTripDetail(
           tipMinor: typeof d.tipMinor === 'number' ? d.tipMinor : undefined,
           date: String(d.date ?? ''),
           isSettlement: typeof d.isSettlement === 'boolean' ? d.isSettlement : undefined,
+          isRefund: typeof d.isRefund === 'boolean' ? d.isRefund : undefined,
           originalCurrency: d.originalCurrency,
           originalAmountMinor:
             typeof d.originalAmountMinor === 'number'

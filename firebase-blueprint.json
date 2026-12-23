@@ -257,6 +257,10 @@
           "type": "boolean",
           "description": "Whether this entry records a peer-to-peer settlement transfer."
         },
+        "isRefund": {
+          "type": "boolean",
+          "description": "Whether this entry records a refund, credit, or deposit return reducing net trip spend."
+        },
         "customSharesMinor": {
           "type": "object",
           "description": "Optional per-traveler minor-unit share map."

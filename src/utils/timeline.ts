@@ -7,6 +7,7 @@ import type {
 } from '../types/trip';
 import { computeDailyBudgetTargetMinor } from './itinerary';
 import { addDaysIso, computeTripDurationDays } from './recurring';
+import { getSignedExpenseAmountMinor } from './settlement';
 
 export const MILESTONE_KIND_LABELS: Record<TripMilestoneKind, string> = {
   departure: 'Transit & Travel',
@@ -189,7 +190,7 @@ export function buildTripTimelineDays(
     }
 
     const dailySpendMinor = dayExpenses.reduce(
-      (sum, exp) => sum + exp.amountMinor,
+      (sum, exp) => sum + getSignedExpenseAmountMinor(exp),
       0,
     );
     const dailyPlannedMinor = dayMilestones.reduce(

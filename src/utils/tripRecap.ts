@@ -45,6 +45,8 @@ export interface TripRecapData {
   avgPerPersonMinor: number;
   avgPerDayMinor: number;
   receiptCount: number;
+  refundCount: number;
+  refundTotalMinor: number;
   travelerCount: number;
   settlementCount: number;
   remainingTransferCount: number;
@@ -82,7 +84,14 @@ export function computeTripRecap(trip: TripState): TripRecapData {
 
   const friendMap = new Map(trip.friends.map((f) => [f.id, f.name]));
   let biggestExpense: TripRecapBiggestExpense | null = null;
+  let refundCount = 0;
+  let refundTotalMinor = 0;
   for (const exp of manualOrRecurring) {
+    if (exp.isRefund) {
+      refundCount += 1;
+      refundTotalMinor += exp.amountMinor;
+      continue;
+    }
     if (!biggestExpense || exp.amountMinor > biggestExpense.amountMinor) {
       biggestExpense = {
         description: exp.description,
@@ -133,6 +142,8 @@ export function computeTripRecap(trip: TripState): TripRecapData {
     avgPerPersonMinor,
     avgPerDayMinor,
     receiptCount: manualOrRecurring.length,
+    refundCount,
+    refundTotalMinor,
     travelerCount,
     settlementCount: settlements.length,
     remainingTransferCount: transfers.length,
@@ -155,7 +166,7 @@ export function buildTripRecapText(recap: TripRecapData): string {
   );
   lines.push('');
   lines.push(
-    `Total spend: ${formatMinorUnits(recap.totalSpendMinor, recap.currency)} (${formatMinorUnits(recap.avgPerPersonMinor, recap.currency)}/person · ${formatMinorUnits(recap.avgPerDayMinor, recap.currency)}/day)`,
+    `Total spend: ${formatMinorUnits(recap.totalSpendMinor, recap.currency)} (${formatMinorUnits(recap.avgPerPersonMinor, recap.currency)}/person · ${formatMinorUnits(recap.avgPerDayMinor, recap.currency)}/day)${recap.refundTotalMinor > 0 ? ` · includes ${formatMinorUnits(recap.refundTotalMinor, recap.currency)} in refunds` : ''}`,
   );
 
   if (recap.budgetSummary) {

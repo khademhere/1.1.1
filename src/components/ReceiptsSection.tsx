@@ -16,6 +16,7 @@ import {
   Plus,
   Receipt,
   Repeat,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Square,
@@ -40,6 +41,7 @@ import {
   computeExpenseShares,
   filterTripExpenses,
   formatExpensePayersLabel,
+  getSignedExpenseAmountMinor,
 } from '../utils/settlement';
 import {
   DEFAULT_TAG_SUGGESTIONS,
@@ -355,7 +357,11 @@ export function ReceiptsSection({
   );
 
   const selectedTotalMinor = useMemo(
-    () => selectedExpenseList.reduce((sum, e) => sum + e.amountMinor, 0),
+    () =>
+      selectedExpenseList.reduce(
+        (sum, e) => sum + getSignedExpenseAmountMinor(e),
+        0,
+      ),
     [selectedExpenseList],
   );
 
@@ -403,7 +409,8 @@ export function ReceiptsSection({
   }, [tripExpenses.length]);
 
   const totalTripSpend = useMemo(
-    () => tripExpenses.reduce((sum, e) => sum + e.amountMinor, 0),
+    () =>
+      tripExpenses.reduce((sum, e) => sum + getSignedExpenseAmountMinor(e), 0),
     [tripExpenses],
   );
 
@@ -1126,8 +1133,20 @@ export function ReceiptsSection({
                               </span>
                             </>
                           )}
+                          {exp.isRefund && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                data-testid={`refund-badge-${exp.id}`}
+                                className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+                              >
+                                <RotateCcw className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                <span>Refund</span>
+                              </span>
+                            </>
+                          )}
                           <span aria-hidden="true">·</span>
-                          <span>Paid by {payerLabel}</span>
+                          <span>{exp.isRefund ? `Refunded to ${payerLabel}` : `Paid by ${payerLabel}`}</span>
                           <span aria-hidden="true">·</span>
                           <span>{formatParticipantSummary(exp)}</span>
                           {exp.originalCurrency &&
@@ -1267,7 +1286,12 @@ export function ReceiptsSection({
 
                     <div className="flex items-center justify-between gap-4 sm:justify-end shrink-0">
                       <div className="text-left sm:text-right">
-                        <p className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                        <p
+                          className={`font-mono text-sm font-semibold tabular-nums ${
+                            exp.isRefund ? 'text-emerald-700' : 'text-slate-900'
+                          }`}
+                        >
+                          {exp.isRefund ? '-' : ''}
                           {formatMinorUnits(exp.amountMinor, currency)}
                         </p>
                         {exp.splitMode === 'itemized' &&

@@ -4,6 +4,7 @@ import {
   CATEGORY_LABELS,
   computeExpenseShares,
   formatExpensePayersLabel,
+  getExpenseSign,
 } from './settlement';
 
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
@@ -63,13 +64,16 @@ export function buildExpensesCsv(trip: TripState): string {
 
     const typeLabel = exp.isSettlement
       ? 'Settlement'
-      : exp.recurringFrequency === 'weekly'
-        ? 'Recurring (Weekly)'
-        : exp.recurringFrequency === 'monthly'
-          ? 'Recurring (Monthly)'
-          : 'Expense';
+      : exp.isRefund
+        ? 'Refund / Credit'
+        : exp.recurringFrequency === 'weekly'
+          ? 'Recurring (Weekly)'
+          : exp.recurringFrequency === 'monthly'
+            ? 'Recurring (Monthly)'
+            : 'Expense';
 
     const tagText = !exp.isSettlement && exp.tags?.length ? exp.tags.join('; ') : '';
+    const sign = exp.isSettlement ? 1 : getExpenseSign(exp);
 
     const rowFields = [
       escapeCsvField(exp.date),
@@ -79,7 +83,10 @@ export function buildExpensesCsv(trip: TripState): string {
       escapeCsvField(tagText),
       escapeCsvField(payerName),
       escapeCsvField(trip.currency),
-      escapeCsvField(formatMinorUnitsInput(exp.amountMinor, trip.currency), false),
+      escapeCsvField(
+        `${sign < 0 ? '-' : ''}${formatMinorUnitsInput(exp.amountMinor, trip.currency)}`,
+        false,
+      ),
       escapeCsvField(
         exp.splitMode === 'custom'
           ? 'Custom'
@@ -92,12 +99,14 @@ export function buildExpensesCsv(trip: TripState): string {
                 : 'Equal',
       ),
       escapeCsvField(participantNames),
-      ...trip.friends.map((f) =>
-        escapeCsvField(
-          formatMinorUnitsInput(shares[f.id] ?? 0, trip.currency),
+      ...trip.friends.map((f) => {
+        const shareMinor = shares[f.id] ?? 0;
+        const prefix = sign < 0 && shareMinor > 0 ? '-' : '';
+        return escapeCsvField(
+          `${prefix}${formatMinorUnitsInput(shareMinor, trip.currency)}`,
           false,
-        ),
-      ),
+        );
+      }),
     ];
 
     rows.push(rowFields.join(','));

@@ -268,7 +268,12 @@ export function DailySpendBarChart({
       const barWidth = Math.min(34, Math.max(3, bandwidth));
       const barX = bandX + (bandwidth - barWidth) / 2;
       const hasSpend = d.totalMinor > 0;
-      const rawBarHeight = hasSpend ? Math.max(3, innerHeight - yScale(d.totalMinor)) : 2;
+      const isNetRefundDay = d.totalMinor < 0;
+      const rawBarHeight = hasSpend
+        ? Math.max(3, Math.min(innerHeight, innerHeight - yScale(d.totalMinor)))
+        : isNetRefundDay
+          ? 4
+          : 2;
       const barY = innerHeight - rawBarHeight;
 
       const itemG = barsGroup.append('g');
@@ -283,7 +288,10 @@ export function DailySpendBarChart({
             ? buildTopRoundedBarPath(barX, barY, barWidth, rawBarHeight, BAR_RADIUS)
             : `M ${barX},${barY} h ${barWidth} v ${rawBarHeight} h ${-barWidth} Z`,
         )
-        .attr('fill', hasSpend ? '#3B82F6' : '#E2E8F0')
+        .attr(
+          'fill',
+          hasSpend ? '#3B82F6' : isNetRefundDay ? '#10B981' : '#E2E8F0',
+        )
         .attr('data-bar-date', d.date);
 
       // Full-height transparent hit target for reliable hovering, clicking, and keyboard focus

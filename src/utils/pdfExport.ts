@@ -164,13 +164,18 @@ export function buildPdfReportModel(
       ? ` (${exp.recurringFrequency === 'weekly' ? 'Weekly' : 'Monthly'})`
       : '';
 
+    const refundSuffix = exp.isRefund ? ' (Refund)' : '';
+    const amountText = exp.isRefund
+      ? `-${formatPdfCurrency(exp.amountMinor, trip.currency)}`
+      : formatPdfCurrency(exp.amountMinor, trip.currency);
+
     return [
       exp.date,
-      `${sanitizePdfText(exp.description)}${recurringSuffix}`,
+      `${sanitizePdfText(exp.description)}${recurringSuffix}${refundSuffix}`,
       `${CATEGORY_LABELS[exp.category]}${tagSuffix}`,
       payer,
       participants || '-',
-      formatPdfCurrency(exp.amountMinor, trip.currency),
+      amountText,
     ];
   });
 

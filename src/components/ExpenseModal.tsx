@@ -157,6 +157,7 @@ export function ExpenseModal({
   const baseCurrencyConfig = getCurrencyConfig(currency);
 
   const [schedule, setSchedule] = useState<ExpenseSchedule>('once');
+  const [isRefund, setIsRefund] = useState(false);
   const [description, setDescription] = useState('');
   const [receiptCurrency, setReceiptCurrency] = useState<CurrencyCode>(currency);
   const [amountInput, setAmountInput] = useState('');
@@ -206,6 +207,7 @@ export function ExpenseModal({
 
     if (source) {
       setSchedule(editingRecurring ? editingRecurring.frequency : 'once');
+      setIsRefund(Boolean(!editingRecurring && editingExpense?.isRefund));
       setDescription(source.description);
       const hasOriginalForeign =
         source.originalCurrency &&
@@ -343,6 +345,7 @@ export function ExpenseModal({
         );
 
       setSchedule('once');
+      setIsRefund(false);
       setDescription(initialDraft.description);
       setReceiptCurrency(initialDraft.currency);
       setAmountInput(
@@ -408,6 +411,7 @@ export function ExpenseModal({
     } else {
       const today = new Date().toISOString().slice(0, 10);
       setSchedule(initialSchedule);
+      setIsRefund(false);
       setDescription('');
       setReceiptCurrency(currency);
       setAmountInput('');
@@ -1135,6 +1139,7 @@ export function ExpenseModal({
         taxMinor: finalTaxMinor,
         tipMinor: finalTipMinor,
         date: date || new Date().toISOString().slice(0, 10),
+        isRefund: isRefund && !isRecurring ? true : undefined,
         originalCurrency: isForeignCurrency ? receiptCurrency : undefined,
         originalAmountMinor: isForeignCurrency ? foreignAmountMinor : undefined,
         exchangeRate:
@@ -1166,10 +1171,14 @@ export function ExpenseModal({
             {editingRecurring
               ? 'Edit Recurring Expense'
               : editingExpense
-                ? 'Edit Receipt'
+                ? editingExpense.isRefund
+                  ? 'Edit Refund / Credit'
+                  : 'Edit Receipt'
                 : isRecurring
                   ? 'Add Recurring Expense'
-                  : 'Add Shared Receipt'}
+                  : isRefund
+                    ? 'Log Refund / Credit'
+                    : 'Add Shared Receipt'}
           </h2>
           <button
             type="button"
@@ -1182,7 +1191,7 @@ export function ExpenseModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
-          {!editingExpense && !editingRecurring && !isRecurring && (
+          {!editingExpense && !editingRecurring && !isRecurring && !isRefund && (
             <ReceiptScannerPanel
               isModalOpen={isOpen}
               autoStartCamera={autoStartCamera}
@@ -1198,8 +1207,54 @@ export function ExpenseModal({
             />
           )}
 
+          {/* Entry type toggle: Expense vs Refund / Credit */}
+          {!editingRecurring && !isRecurring && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+              <div className="text-xs">
+                <span className="font-medium text-slate-700">Entry Type</span>
+                {isRefund && (
+                  <p className="text-[11px] text-emerald-700">
+                    Reduces net trip spend &amp; credits participants back.
+                  </p>
+                )}
+              </div>
+              <div
+                role="group"
+                aria-label="Entry type"
+                className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  data-testid="entry-type-expense"
+                  aria-pressed={!isRefund}
+                  onClick={() => setIsRefund(false)}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
+                    !isRefund
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Expense
+                </button>
+                <button
+                  type="button"
+                  data-testid="entry-type-refund"
+                  aria-pressed={isRefund}
+                  onClick={() => setIsRefund(true)}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
+                    isRefund
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Refund / Credit
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Schedule selector (One-time vs Weekly / Monthly recurring) */}
-          {!editingExpense && (
+          {!editingExpense && !isRefund && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-700">Schedule</span>
               <div
@@ -1663,7 +1718,7 @@ export function ExpenseModal({
             <div>
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="expense-payer" className="block text-xs font-medium text-slate-700">
-                  Paid by
+                  {isRefund ? 'Received back by' : 'Paid by'}
                 </label>
                 {friends.length > 1 && (
                   <div
@@ -2788,15 +2843,24 @@ export function ExpenseModal({
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                data-testid="expense-submit-button"
+                className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+                  isRefund
+                    ? 'bg-emerald-700 hover:bg-emerald-800 focus-visible:ring-emerald-600'
+                    : 'bg-blue-700 hover:bg-blue-800 focus-visible:ring-blue-600'
+                }`}
               >
                 {editingRecurring
                   ? 'Save Recurring'
                   : isRecurring
                     ? 'Add Recurring'
                     : editingExpense
-                      ? 'Save Changes'
-                      : 'Add Receipt'}
+                      ? isRefund
+                        ? 'Save Refund'
+                        : 'Save Changes'
+                      : isRefund
+                        ? 'Log Refund'
+                        : 'Add Receipt'}
               </button>
             </div>
           </div>

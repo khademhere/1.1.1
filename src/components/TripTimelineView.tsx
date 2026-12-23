@@ -1,8 +1,10 @@
 import {
   BedDouble,
   CalendarDays,
+  CalendarPlus,
   Camera,
   CarFront,
+  Check,
   CheckCircle2,
   Clock,
   Compass,
@@ -43,6 +45,11 @@ import {
   hasMilestoneCoordinates,
 } from '../utils/itinerary';
 import { CATEGORY_LABELS } from '../utils/settlement';
+import {
+  buildIcsFilename,
+  buildItineraryIcs,
+  downloadIcsFile,
+} from '../utils/icsExport';
 import {
   MILESTONE_KIND_LABELS,
   buildTripTimelineDays,
@@ -104,6 +111,7 @@ export function TripTimelineView({
 }: TripTimelineViewProps) {
   const [activeOnly, setActiveOnly] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [icsExported, setIcsExported] = useState(false);
   const [photoDraftTarget, setPhotoDraftTarget] =
     useState<MemoryPhotoDraftTarget | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<TripMemoryPhoto | null>(null);
@@ -370,6 +378,30 @@ export function TripTimelineView({
                 className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const ics = buildItineraryIcs(trip, tripStartDate, tripEndDate);
+                downloadIcsFile(ics, buildIcsFilename(trip.tripName));
+                setIcsExported(true);
+                window.setTimeout(() => setIcsExported(false), 2200);
+              }}
+              data-testid="export-itinerary-ics-button"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              {icsExported ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                  <span className="text-emerald-700">Exported .ics</span>
+                </>
+              ) : (
+                <>
+                  <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Export .ics</span>
+                </>
+              )}
+            </button>
 
             {onOpenPocketSheet && (
               <button

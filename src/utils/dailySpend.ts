@@ -6,6 +6,7 @@ import {
   formatShortIsoDate,
   isValidTripDate,
 } from './recurring';
+import { getSignedExpenseAmountMinor } from './settlement';
 
 export const MAX_CONTINUOUS_DAILY_BARS = 62;
 
@@ -45,14 +46,15 @@ export function computeDailySpendingSeries(
   let totalMinor = 0;
 
   for (const exp of tripExpenses) {
+    const signedAmount = getSignedExpenseAmountMinor(exp);
     const existing = byDate.get(exp.date);
     if (existing) {
-      existing.totalMinor += exp.amountMinor;
+      existing.totalMinor += signedAmount;
       existing.receiptCount += 1;
     } else {
-      byDate.set(exp.date, { totalMinor: exp.amountMinor, receiptCount: 1 });
+      byDate.set(exp.date, { totalMinor: signedAmount, receiptCount: 1 });
     }
-    totalMinor += exp.amountMinor;
+    totalMinor += signedAmount;
   }
 
   const activeDates = Array.from(byDate.keys()).sort();

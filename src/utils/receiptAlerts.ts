@@ -88,6 +88,7 @@ function median(values: number[]): number {
 function isLikelyDuplicatePair(a: Expense, b: Expense): boolean {
   if (a.isSettlement || b.isSettlement) return false;
   if (a.id === b.id) return false;
+  if (Boolean(a.isRefund) !== Boolean(b.isRefund)) return false;
   if (a.amountMinor !== b.amountMinor) return false;
 
   // Exclude different occurrences of the same recurring rule

@@ -108,6 +108,7 @@ export interface Expense {
   tipMinor?: number;
   date: string; // YYYY-MM-DD
   isSettlement?: boolean;
+  isRefund?: boolean;
   originalCurrency?: CurrencyCode;
   originalAmountMinor?: number;
   exchangeRate?: number;

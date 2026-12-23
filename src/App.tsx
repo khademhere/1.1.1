@@ -176,10 +176,17 @@ import {
   computeMinimumTransfers,
   computePersonBalances,
   computeSpendingTrend,
+  computeTripRefundTotalMinor,
   computeTripSpendMinor,
   formatExpensePayersLabel,
+  getSignedExpenseAmountMinor,
   type DailySpendBaseline,
 } from './utils/settlement';
+import {
+  buildIcsFilename,
+  buildItineraryIcs,
+  downloadIcsFile,
+} from './utils/icsExport';
 import { buildSettlementDescription } from './utils/settlementProof';
 import { addTagToList, collectTripTags, normalizeTagList } from './utils/tags';
 import { parseInviteInput } from './utils/cloudInvite';
@@ -700,6 +707,11 @@ export default function App() {
     [trip.expenses],
   );
 
+  const refundTotalMinor = useMemo(
+    () => computeTripRefundTotalMinor(trip.expenses),
+    [trip.expenses],
+  );
+
   useEffect(() => {
     try {
       const snapshot: StoredDailySnapshot = {
@@ -996,13 +1008,20 @@ export default function App() {
       trip.currency,
     );
     const amountLabel = formatMinorUnits(savedExpense.amountMinor, trip.currency);
+    const isRefundEntry = Boolean(savedExpense.isRefund);
     const { entry, activityLog } = buildActivityAppend(trip, {
       kind: existingId && prevMatch ? 'expense-edited' : 'expense-added',
       summary:
         existingId && prevMatch
-          ? `Edited receipt "${savedExpense.description}"`
-          : `Added receipt "${savedExpense.description}"`,
-      detail: `${amountLabel} · Paid by ${payerLabel}`,
+          ? isRefundEntry
+            ? `Edited refund "${savedExpense.description}"`
+            : `Edited receipt "${savedExpense.description}"`
+          : isRefundEntry
+            ? `Logged refund "${savedExpense.description}"`
+            : `Added receipt "${savedExpense.description}"`,
+      detail: isRefundEntry
+        ? `-${amountLabel} · Refunded to ${payerLabel}`
+        : `${amountLabel} · Paid by ${payerLabel}`,
       undoPayload:
         existingId && prevMatch
           ? {
@@ -1236,12 +1255,18 @@ export default function App() {
     if (!target) return;
 
     const isSettlement = Boolean(target.isSettlement);
+    const isRefundTarget = Boolean(target.isRefund);
+    const targetAmountLabel = isRefundTarget
+      ? `-${formatMinorUnits(target.amountMinor, trip.currency)}`
+      : formatMinorUnits(target.amountMinor, trip.currency);
     const { entry, activityLog } = buildActivityAppend(trip, {
       kind: isSettlement ? 'settlement-deleted' : 'expense-deleted',
       summary: isSettlement
         ? `Removed settlement "${target.description}"`
-        : `Deleted receipt "${target.description}"`,
-      detail: `${formatMinorUnits(target.amountMinor, trip.currency)} · ${target.date}`,
+        : isRefundTarget
+          ? `Deleted refund "${target.description}"`
+          : `Deleted receipt "${target.description}"`,
+      detail: `${targetAmountLabel} · ${target.date}`,
       undoPayload: {
         kind: 'restore-deleted-expense',
         expense: sanitizeExpenseForUndoSnapshot(target),
@@ -1317,15 +1342,22 @@ export default function App() {
     if (targets.length === 0) return;
 
     const singleTarget = targets.length === 1 ? targets[0] : null;
+    const bulkTotalMinor = targets.reduce(
+      (sum, item) => sum + getSignedExpenseAmountMinor(item),
+      0,
+    );
+    const bulkTotalLabel =
+      bulkTotalMinor < 0
+        ? `-${formatMinorUnits(Math.abs(bulkTotalMinor), trip.currency)}`
+        : formatMinorUnits(bulkTotalMinor, trip.currency);
     const { entry, activityLog } = buildActivityAppend(trip, {
       kind: 'expense-deleted',
       summary: singleTarget
-        ? `Deleted receipt "${singleTarget.description}"`
+        ? singleTarget.isRefund
+          ? `Deleted refund "${singleTarget.description}"`
+          : `Deleted receipt "${singleTarget.description}"`
         : `Deleted ${targets.length} receipts`,
-      detail: `${formatMinorUnits(
-        targets.reduce((sum, item) => sum + item.amountMinor, 0),
-        trip.currency,
-      )} total`,
+      detail: `${bulkTotalLabel} total`,
       undoPayload: singleTarget
         ? {
             kind: 'restore-deleted-expense',
@@ -2786,6 +2818,17 @@ export default function App() {
       onSelect: () => setPocketSheetOpen(true),
     },
     {
+      id: 'act-export-ics',
+      category: 'Actions',
+      label: 'Export Itinerary (.ics)',
+      subtitle: 'Download stops and times for Apple, Google, or Outlook Calendar',
+      keywords: ['ics', 'calendar', 'export', 'itinerary', 'apple', 'google', 'outlook'],
+      onSelect: () => {
+        const ics = buildItineraryIcs(trip, tripDates.startDate, tripDates.endDate);
+        downloadIcsFile(ics, buildIcsFilename(trip.tripName));
+      },
+    },
+    {
       id: 'act-pre-lock-audit',
       category: 'Actions',
       label: 'Pre-Lock Trip Audit',
@@ -2878,6 +2921,7 @@ export default function App() {
           memberProfiles={trip.memberProfiles}
           receiptCount={tripReceiptCount}
           totalSpendMinor={totalSpendMinor}
+          refundTotalMinor={refundTotalMinor}
           spendingTrend={spendingTrend}
           transferCount={transfers.length}
           trips={library.trips}

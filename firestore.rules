@@ -188,6 +188,7 @@ service cloud.firestore {
           'tipMinor',
           'date',
           'isSettlement',
+          'isRefund',
           'originalCurrency',
           'originalAmountMinor',
           'exchangeRate',
@@ -228,6 +229,7 @@ service cloud.firestore {
         && (!('taxMinor' in data) || (data.taxMinor is int && data.taxMinor >= 0 && data.taxMinor <= 1000000000))
         && (!('tipMinor' in data) || (data.tipMinor is int && data.tipMinor >= 0 && data.tipMinor <= 1000000000))
         && (!('isSettlement' in data) || data.isSettlement is bool)
+        && (!('isRefund' in data) || data.isRefund is bool)
         && (!('originalCurrency' in data) || isValidCurrency(data.originalCurrency))
         && (!('originalAmountMinor' in data) || (data.originalAmountMinor is int && data.originalAmountMinor > 0))
         && (!('exchangeRate' in data) || (data.exchangeRate is number && data.exchangeRate > 0))
@@ -463,6 +465,7 @@ service cloud.firestore {
               'taxMinor',
               'tipMinor',
               'date',
+              'isRefund',
               'originalCurrency',
               'originalAmountMinor',
               'exchangeRate',

@@ -30,9 +30,11 @@ import {
   computeBudgetPace,
   computeBudgetStatus,
   computeCategoryBudgetStatuses,
+  computeSafeToSpendGauge,
   formatBudgetPercent,
   getBudgetAlertCopy,
 } from '../utils/budget';
+import { SafeToSpendGauge } from './SafeToSpendGauge';
 import {
   CURRENCIES,
   formatMinorUnits,
@@ -59,6 +61,7 @@ interface TripHeaderProps {
   friendCount: number;
   receiptCount: number;
   totalSpendMinor: number;
+  refundTotalMinor?: number;
   spendingTrend: SpendingTrend;
   transferCount: number;
   trips: TripLibraryEntry[];
@@ -103,6 +106,7 @@ export function TripHeader({
   friendCount,
   receiptCount,
   totalSpendMinor,
+  refundTotalMinor = 0,
   spendingTrend,
   transferCount,
   trips,
@@ -202,6 +206,28 @@ export function TripHeader({
         currency,
       }),
     [totalSpendMinor, budgetLimitMinor, startDate, endDate, todayIso, currency],
+  );
+
+  const safeToSpendGauge = useMemo(
+    () =>
+      computeSafeToSpendGauge({
+        spentMinor: totalSpendMinor,
+        limitMinor: budgetLimitMinor,
+        refundTotalMinor,
+        friendCount,
+        startDate,
+        endDate,
+        todayIso,
+      }),
+    [
+      totalSpendMinor,
+      budgetLimitMinor,
+      refundTotalMinor,
+      friendCount,
+      startDate,
+      endDate,
+      todayIso,
+    ],
   );
 
   const categoryBudgetStatuses = useMemo(
@@ -982,6 +1008,12 @@ export function TripHeader({
             </span>
             <span className="text-slate-500 tabular-nums">{budgetPace.detail}</span>
           </div>
+
+          <SafeToSpendGauge
+            gauge={safeToSpendGauge}
+            currency={currency}
+            friendCount={friendCount}
+          />
 
           {/* Expandable Per-Category Budget Breakdown */}
           {showCategoryBudgets && (

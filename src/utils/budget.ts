@@ -359,3 +359,174 @@ export function computeBudgetPace(input: {
     detail,
   };
 }
+
+export type SafeToSpendGaugeLevel =
+  | 'no-limit'
+  | 'ended'
+  | 'ample'
+  | 'steady'
+  | 'tight'
+  | 'exhausted';
+
+export interface SafeToSpendGaugeData {
+  hasLimit: boolean;
+  phase: BudgetPacePhase;
+  level: SafeToSpendGaugeLevel;
+  statusLabel: string;
+  totalDays: number;
+  elapsedDays: number;
+  remainingDays: number; // Days left including today if active on final day
+  isFinalDay: boolean;
+  limitMinor: number;
+  netSpentMinor: number;
+  remainingMinor: number;
+  refundOffsetMinor: number;
+  targetPerDayMinor: number;
+  groupSafePerDayMinor: number;
+  perPersonSafePerDayMinor: number;
+  ratioVsTarget: number; // 1.0 = exact original daily target
+  gaugePercent: number; // 0..100 mapped cleanly (50 = original target, 100 = 1.5x+ target)
+}
+
+/**
+ * Computes a safe-to-spend daily allowance gauge reading that adjusts dynamically
+ * when refunds/credits reduce net trip spend or when trip days elapse.
+ */
+export function computeSafeToSpendGauge(input: {
+  spentMinor: number;
+  limitMinor?: number | null;
+  refundTotalMinor?: number;
+  friendCount: number;
+  startDate: string;
+  endDate: string;
+  todayIso: string;
+}): SafeToSpendGaugeData {
+  const cleanLimit = sanitizeBudgetLimitMinor(input.limitMinor);
+  const netSpentMinor = Math.round(input.spentMinor);
+  const safeSpent = Math.max(0, netSpentMinor);
+  const refundOffsetMinor = Math.max(0, Math.round(input.refundTotalMinor ?? 0));
+  const safeFriends = Math.max(1, Math.round(input.friendCount));
+  const totalDays = Math.max(1, computeTripDurationDays(input.startDate, input.endDate));
+  const safeToday = isValidTripDate(input.todayIso) ? input.todayIso : input.startDate;
+
+  let phase: BudgetPacePhase = 'active';
+  let elapsedDays = 1;
+
+  if (isValidTripDate(input.startDate) && safeToday < input.startDate) {
+    phase = 'upcoming';
+    elapsedDays = 0;
+  } else if (isValidTripDate(input.endDate) && safeToday > input.endDate) {
+    phase = 'ended';
+    elapsedDays = totalDays;
+  } else if (isValidTripDate(input.startDate)) {
+    phase = 'active';
+    elapsedDays = Math.min(
+      totalDays,
+      Math.max(1, computeTripDurationDays(input.startDate, safeToday)),
+    );
+  }
+
+  const rawRemainingDays = Math.max(0, totalDays - elapsedDays);
+  const isFinalDay = phase === 'active' && rawRemainingDays === 0;
+  const effectiveRemainingDays =
+    phase === 'upcoming' ? totalDays : phase === 'ended' ? 0 : Math.max(1, rawRemainingDays);
+
+  if (!cleanLimit) {
+    return {
+      hasLimit: false,
+      phase,
+      level: 'no-limit',
+      statusLabel: 'No cap',
+      totalDays,
+      elapsedDays,
+      remainingDays: effectiveRemainingDays,
+      isFinalDay,
+      limitMinor: 0,
+      netSpentMinor,
+      remainingMinor: 0,
+      refundOffsetMinor,
+      targetPerDayMinor: 0,
+      groupSafePerDayMinor: 0,
+      perPersonSafePerDayMinor: 0,
+      ratioVsTarget: 0,
+      gaugePercent: 0,
+    };
+  }
+
+  const targetPerDayMinor = Math.round(cleanLimit / totalDays);
+  const remainingMinor = cleanLimit - safeSpent;
+
+  if (phase === 'ended') {
+    const over = safeSpent > cleanLimit;
+    return {
+      hasLimit: true,
+      phase,
+      level: 'ended',
+      statusLabel: over ? 'Over Cap' : 'Under Cap',
+      totalDays,
+      elapsedDays,
+      remainingDays: 0,
+      isFinalDay: false,
+      limitMinor: cleanLimit,
+      netSpentMinor,
+      remainingMinor,
+      refundOffsetMinor,
+      targetPerDayMinor,
+      groupSafePerDayMinor: 0,
+      perPersonSafePerDayMinor: 0,
+      ratioVsTarget: targetPerDayMinor > 0 ? Math.max(0, remainingMinor / cleanLimit) : 0,
+      gaugePercent: over ? 0 : Math.min(100, Math.round((Math.max(0, remainingMinor) / cleanLimit) * 100)),
+    };
+  }
+
+  const groupSafePerDayMinor =
+    remainingMinor <= 0 ? 0 : Math.round(remainingMinor / effectiveRemainingDays);
+  const perPersonSafePerDayMinor = Math.round(groupSafePerDayMinor / safeFriends);
+  const ratioVsTarget =
+    targetPerDayMinor > 0
+      ? Math.round((groupSafePerDayMinor / targetPerDayMinor) * 100) / 100
+      : 0;
+
+  let level: SafeToSpendGaugeLevel = 'steady';
+  let statusLabel = 'On Pace';
+  if (remainingMinor <= 0) {
+    level = 'exhausted';
+    statusLabel = 'Over Cap';
+  } else if (ratioVsTarget >= 1.1) {
+    level = 'ample';
+    statusLabel = 'Comfortable';
+  } else if (ratioVsTarget >= 0.75) {
+    level = 'steady';
+    statusLabel = 'On Pace';
+  } else {
+    level = 'tight';
+    statusLabel = 'Tight';
+  }
+
+  // Map 0 -> 0%, 1.0x target -> 67%, 1.5x+ target -> 100%
+  const gaugePercent =
+    remainingMinor <= 0
+      ? 0
+      : Math.max(4, Math.min(100, Math.round((ratioVsTarget / 1.5) * 100)));
+
+  return {
+    hasLimit: true,
+    phase,
+    level,
+    statusLabel,
+    totalDays,
+    elapsedDays,
+    remainingDays: effectiveRemainingDays,
+    isFinalDay,
+    limitMinor: cleanLimit,
+    netSpentMinor,
+    remainingMinor,
+    refundOffsetMinor,
+    targetPerDayMinor,
+    groupSafePerDayMinor,
+    perPersonSafePerDayMinor,
+    ratioVsTarget,
+    gaugePercent,
+  };
+}
+
