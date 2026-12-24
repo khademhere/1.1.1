@@ -2733,6 +2733,14 @@ export default function App() {
       onSelect: () => openTripManagerTab('balances'),
     },
     {
+      id: 'act-yearly-spend',
+      category: 'Actions',
+      label: 'Yearly Spend Summary',
+      subtitle: 'Monthly spending chart across all saved trips',
+      keywords: ['yearly', 'annual', 'chart', 'summary', 'cross-trip', 'spend'],
+      onSelect: () => openTripManagerTab('yearly'),
+    },
+    {
       id: 'act-templates',
       category: 'Actions',
       label: 'New Trip from Template',

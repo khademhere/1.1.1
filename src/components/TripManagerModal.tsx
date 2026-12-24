@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Building2,
   Car,
   Check,
@@ -43,8 +44,9 @@ import {
   type TripTemplateId,
 } from '../utils/tripTemplates';
 import { CrossTripBalancesPanel } from './CrossTripBalancesPanel';
+import { YearlySpendPanel } from './YearlySpendPanel';
 
-export type TripManagerTab = 'trips' | 'balances' | 'templates' | 'new';
+export type TripManagerTab = 'trips' | 'balances' | 'yearly' | 'templates' | 'new';
 
 interface TripManagerModalProps {
   isOpen: boolean;
@@ -367,6 +369,21 @@ export function TripManagerModal({
               <Wallet className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
               <span>Who Owes Me</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'yearly'}
+              data-testid="tab-yearly-spend"
+              onClick={() => setActiveTab('yearly')}
+              className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition-colors whitespace-nowrap ${
+                activeTab === 'yearly'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span>Yearly Spend</span>
+            </button>
             {onCreateFromTemplate && (
               <button
                 type="button"
@@ -574,6 +591,18 @@ export function TripManagerModal({
             <CrossTripBalancesPanel
               library={library}
               currentUserUid={currentUserUid}
+              onOpenTrip={(tripId) => {
+                onSwitchTrip(tripId);
+                onClose();
+              }}
+            />
+          ) : activeTab === 'yearly' ? (
+            <YearlySpendPanel
+              library={library}
+              defaultCurrency={
+                library.trips.find((t) => t.id === library.activeTripId)?.trip
+                  .currency ?? 'USD'
+              }
               onOpenTrip={(tripId) => {
                 onSwitchTrip(tripId);
                 onClose();

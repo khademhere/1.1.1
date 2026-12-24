@@ -94,6 +94,7 @@ import {
 } from './CustomCategoryIcon';
 import { ExpensePhotoPicker } from './ExpensePhotoPicker';
 import { ReceiptScannerPanel } from './ReceiptScannerPanel';
+import { TipTaxCalculatorPanel } from './TipTaxCalculatorPanel';
 
 type ExpenseSchedule = 'once' | RecurrenceFrequency;
 
@@ -1007,6 +1008,10 @@ export function ExpenseModal({
       finalTaxMinor = parsedTaxMinor > 0 ? parsedTaxMinor : undefined;
       finalTipMinor = parsedTipMinor > 0 ? parsedTipMinor : undefined;
     } else {
+      if (!isRefund) {
+        if (parsedTaxMinor && parsedTaxMinor > 0) finalTaxMinor = parsedTaxMinor;
+        if (parsedTipMinor && parsedTipMinor > 0) finalTipMinor = parsedTipMinor;
+      }
       if (participantIds.length === 0) {
         setError('Select at least one participant to split this expense.');
         return;
@@ -1498,6 +1503,29 @@ export function ExpenseModal({
               />
             </div>
           </div>
+
+          {/* Built-in Tip & Tax Calculator (non-itemized regular expenses) */}
+          {!isRecurring && !isRefund && splitMode !== 'itemized' && (
+            <TipTaxCalculatorPanel
+              currency={receiptCurrency}
+              currentAmountInput={amountInput}
+              participantCount={participantIds.length}
+              onApply={({ totalAmountInput, taxMinor, tipMinor }) => {
+                setAmountInput(totalAmountInput);
+                setTaxInput(
+                  taxMinor > 0
+                    ? formatMinorUnitsInput(taxMinor, receiptCurrency)
+                    : '',
+                );
+                setTipInput(
+                  tipMinor > 0
+                    ? formatMinorUnitsInput(tipMinor, receiptCurrency)
+                    : '',
+                );
+                if (error) setError(null);
+              }}
+            />
+          )}
 
           {/* Live Recurring Schedule Preview */}
           {isRecurring && recurringPreview && (

@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Image as ImageIcon,
   Printer,
   Share2,
   Sparkles,
@@ -13,9 +14,13 @@ import type { ExpenseCategory, TripState } from '../types/trip';
 import { formatBudgetPercent } from '../utils/budget';
 import { formatMinorUnits, formatSignedMinorUnits } from '../utils/currency';
 import {
+  RECAP_CARD_THEMES,
+  renderRecapCardBlob,
+  type RecapCardTheme,
+} from '../utils/recapCardPng';
+import {
   buildTripRecapText,
   computeTripRecap,
-  type TripRecapData,
 } from '../utils/tripRecap';
 
 interface TripRecapModalProps {
@@ -31,231 +36,10 @@ const CATEGORY_BAR_COLORS: Record<ExpenseCategory, string> = {
   other: '#64748b',
 };
 
-function drawRoundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
-function truncateText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let s = text;
-  while (s.length > 1 && ctx.measureText(`${s}…`).width > maxWidth) {
-    s = s.slice(0, -1);
-  }
-  return `${s}…`;
-}
-
-function renderRecapCanvasBlob(recap: TripRecapData): Promise<Blob | null> {
-  const width = 1080;
-  const travelerSectionHeight = Math.max(1, recap.travelerRows.length) * 44 + 60;
-  const categorySectionHeight =
-    recap.categoryRows.length > 0 ? recap.categoryRows.length * 46 + 60 : 0;
-  const transferSectionHeight =
-    recap.transfers.length > 0 ? recap.transfers.length * 38 + 60 : 72;
-  const height =
-    430 + categorySectionHeight + travelerSectionHeight + transferSectionHeight + 72;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return Promise.resolve(null);
-
-  // Outer card background
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(0, 0, width, height);
-
-  // Main surface card
-  drawRoundRect(ctx, 40, 40, width - 80, height - 80, 28);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.stroke();
-
-  // Blue top accent bar
-  ctx.save();
-  drawRoundRect(ctx, 40, 40, width - 80, 210, 28);
-  ctx.clip();
-  const grad = ctx.createLinearGradient(40, 40, width - 40, 250);
-  grad.addColorStop(0, '#0f172a');
-  grad.addColorStop(1, '#1d4ed8');
-  ctx.fillStyle = grad;
-  ctx.fillRect(40, 40, width - 80, 210);
-  ctx.restore();
-
-  // Header typography
-  ctx.fillStyle = '#93c5fd';
-  ctx.font = '600 18px system-ui, -apple-system, sans-serif';
-  ctx.fillText('WAYFARE SPLIT · TRIP WRAP-UP', 88, 96);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 40px system-ui, -apple-system, sans-serif';
-  ctx.fillText(truncateText(ctx, recap.tripName, width - 176), 88, 152);
-
-  ctx.fillStyle = '#cbd5e1';
-  ctx.font = '500 20px system-ui, -apple-system, sans-serif';
-  const metaLine = `${recap.dateRange} · ${recap.travelerCount} ${recap.travelerCount === 1 ? 'traveler' : 'travelers'} · ${recap.receiptCount} ${recap.receiptCount === 1 ? 'receipt' : 'receipts'}`;
-  ctx.fillText(metaLine, 88, 194);
-
-  // KPI strip
-  let y = 286;
-  const kpiW = (width - 176 - 32) / 3;
-  const kpis = [
-    {
-      label: 'TOTAL SPEND',
-      value: formatMinorUnits(recap.totalSpendMinor, recap.currency),
-    },
-    {
-      label: 'AVG / PERSON',
-      value: formatMinorUnits(recap.avgPerPersonMinor, recap.currency),
-    },
-    {
-      label: 'AVG / DAY',
-      value: formatMinorUnits(recap.avgPerDayMinor, recap.currency),
-    },
-  ];
-  kpis.forEach((kpi, idx) => {
-    const x = 88 + idx * (kpiW + 16);
-    drawRoundRect(ctx, x, y, kpiW, 102, 16);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fill();
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    ctx.fillStyle = '#64748b';
-    ctx.font = '600 14px system-ui, -apple-system, sans-serif';
-    ctx.fillText(kpi.label, x + 22, y + 34);
-
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '700 30px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(truncateText(ctx, kpi.value, kpiW - 44), x + 22, y + 76);
-  });
-
-  y += 140;
-
-  // Categories
-  if (recap.categoryRows.length > 0) {
-    ctx.fillStyle = '#475569';
-    ctx.font = '600 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText('SPENDING BY CATEGORY', 88, y);
-    y += 26;
-
-    for (const row of recap.categoryRows) {
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '600 18px system-ui, -apple-system, sans-serif';
-      ctx.fillText(row.label, 88, y + 22);
-
-      const amtText = `${formatMinorUnits(row.totalMinor, recap.currency)} (${row.percent}%)`;
-      ctx.fillStyle = '#334155';
-      ctx.font = '600 18px ui-monospace, SFMono-Regular, monospace';
-      const amtW = ctx.measureText(amtText).width;
-      ctx.fillText(amtText, width - 88 - amtW, y + 22);
-
-      const barX = 220;
-      const barW = width - 88 - barX - 210;
-      drawRoundRect(ctx, barX, y + 10, barW, 12, 6);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.fill();
-
-      const fillW = Math.max(8, Math.round((row.percent / 100) * barW));
-      drawRoundRect(ctx, barX, y + 10, fillW, 12, 6);
-      ctx.fillStyle = CATEGORY_BAR_COLORS[row.category];
-      ctx.fill();
-      y += 46;
-    }
-    y += 26;
-  }
-
-  // Traveler net balances
-  ctx.fillStyle = '#475569';
-  ctx.font = '600 16px system-ui, -apple-system, sans-serif';
-  ctx.fillText('NET BALANCES', 88, y);
-  y += 22;
-
-  for (const row of recap.travelerRows) {
-    ctx.strokeStyle = '#f1f5f9';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(88, y + 36);
-    ctx.lineTo(width - 88, y + 36);
-    ctx.stroke();
-
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '600 20px system-ui, -apple-system, sans-serif';
-    ctx.fillText(truncateText(ctx, row.name, 420), 88, y + 24);
-
-    const netText =
-      row.netMinor === 0
-        ? 'Settled'
-        : formatSignedMinorUnits(row.netMinor, recap.currency);
-    ctx.fillStyle =
-      row.netMinor > 0 ? '#047857' : row.netMinor < 0 ? '#b91c1c' : '#64748b';
-    ctx.font = '700 20px ui-monospace, SFMono-Regular, monospace';
-    const nw = ctx.measureText(netText).width;
-    ctx.fillText(netText, width - 88 - nw, y + 24);
-    y += 44;
-  }
-
-  y += 34;
-
-  // Transfers / Settlement status
-  if (recap.transfers.length > 0) {
-    ctx.fillStyle = '#475569';
-    ctx.font = '600 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText('TRANSFERS TO SETTLE UP', 88, y);
-    y += 24;
-    for (const tx of recap.transfers) {
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '500 19px system-ui, -apple-system, sans-serif';
-      ctx.fillText(`${tx.fromName}  →  ${tx.toName}`, 88, y + 20);
-      const val = formatMinorUnits(tx.amountMinor, recap.currency);
-      ctx.font = '700 19px ui-monospace, SFMono-Regular, monospace';
-      const vw = ctx.measureText(val).width;
-      ctx.fillText(val, width - 88 - vw, y + 20);
-      y += 38;
-    }
-  } else {
-    drawRoundRect(ctx, 88, y - 6, width - 176, 54, 14);
-    ctx.fillStyle = recap.isAllSettled ? '#ecfdf5' : '#f1f5f9';
-    ctx.fill();
-    ctx.fillStyle = recap.isAllSettled ? '#065f46' : '#475569';
-    ctx.font = '600 18px system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      recap.isAllSettled
-        ? 'All settled up — zero transfers remaining.'
-        : 'Add shared receipts to generate your settlement summary.',
-      112,
-      y + 27,
-    );
-  }
-
-  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-}
-
 export function TripRecapModal({ isOpen, trip, onClose }: TripRecapModalProps) {
   const [copied, setCopied] = useState(false);
+  const [copiedImg, setCopiedImg] = useState(false);
+  const [cardTheme, setCardTheme] = useState<RecapCardTheme>('classic');
   const [busyPng, setBusyPng] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -265,6 +49,7 @@ export function TripRecapModal({ isOpen, trip, onClose }: TripRecapModalProps) {
   useEffect(() => {
     if (!isOpen) return;
     setCopied(false);
+    setCopiedImg(false);
     setNotice(null);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -296,19 +81,47 @@ export function TripRecapModal({ isOpen, trip, onClose }: TripRecapModalProps) {
     setBusyPng(true);
     setNotice(null);
     try {
-      const blob = await renderRecapCanvasBlob(recap);
+      const blob = await renderRecapCardBlob(recap, cardTheme);
       if (!blob) throw new Error('Canvas unavailable');
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${slug}-wrap-up.png`;
+      a.download = `${slug}-wrap-up-${cardTheme}.png`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setNotice('Saved wrap-up card image.');
+      setNotice('Saved shareable PNG recap card.');
     } catch {
       setNotice('Could not generate card image in this browser.');
+    } finally {
+      setBusyPng(false);
+    }
+  };
+
+  const handleCopyImage = async () => {
+    setBusyPng(true);
+    setNotice(null);
+    try {
+      const blob = await renderRecapCardBlob(recap, cardTheme);
+      if (!blob) throw new Error('Canvas unavailable');
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.write === 'function' &&
+        typeof ClipboardItem !== 'undefined'
+      ) {
+        await navigator.clipboard.write([
+          new ClipboardItem({ 'image/png': blob }),
+        ]);
+        setCopiedImg(true);
+        setNotice('PNG recap card copied — paste right into your group chat.');
+        setTimeout(() => setCopiedImg(false), 2200);
+      } else {
+        await handleDownloadPng();
+      }
+    } catch {
+      setNotice('Image copy unavailable here — use Save PNG instead.');
     } finally {
       setBusyPng(false);
     }
@@ -322,9 +135,9 @@ export function TripRecapModal({ isOpen, trip, onClose }: TripRecapModalProps) {
     setBusyPng(true);
     setNotice(null);
     try {
-      const blob = await renderRecapCanvasBlob(recap);
+      const blob = await renderRecapCardBlob(recap, cardTheme);
       const file = blob
-        ? new File([blob], `${slug}-wrap-up.png`, { type: 'image/png' })
+        ? new File([blob], `${slug}-wrap-up-${cardTheme}.png`, { type: 'image/png' })
         : null;
       if (
         file &&
@@ -392,6 +205,25 @@ export function TripRecapModal({ isOpen, trip, onClose }: TripRecapModalProps) {
             </button>
             <button
               type="button"
+              onClick={() => void handleCopyImage()}
+              disabled={busyPng}
+              data-testid="recap-copy-image"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              {copiedImg ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                  <span className="text-emerald-700">Copied PNG</span>
+                </>
+              ) : (
+                <>
+                  <ImageIcon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                  <span>Copy Image</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => void handleDownloadPng()}
               disabled={busyPng}
               data-testid="recap-download-png"
@@ -429,6 +261,39 @@ export function TripRecapModal({ isOpen, trip, onClose }: TripRecapModalProps) {
           </div>
         </div>
 
+        {/* PNG card theme picker */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-5 py-2 print:hidden">
+          <span className="text-[11px] font-medium text-slate-600">
+            Share card style
+          </span>
+          <div
+            role="group"
+            aria-label="Recap PNG card style"
+            className="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-[11px]"
+          >
+            {(Object.keys(RECAP_CARD_THEMES) as RecapCardTheme[]).map((id) => {
+              const t = RECAP_CARD_THEMES[id];
+              const active = cardTheme === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`recap-theme-${id}`}
+                  aria-pressed={active}
+                  onClick={() => setCardTheme(id)}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {notice && (
           <div
             role="status"
@@ -440,7 +305,15 @@ export function TripRecapModal({ isOpen, trip, onClose }: TripRecapModalProps) {
 
         {/* Editorial Wrap-Up Card */}
         <div className="p-5 sm:p-6 space-y-5" data-testid="trip-recap-card">
-          <div className="rounded-xl bg-gradient-to-br from-slate-900 via-slate-800 to-blue-800 p-5 text-white">
+          <div
+            className={`rounded-xl p-5 text-white transition-colors ${
+              cardTheme === 'midnight'
+                ? 'bg-gradient-to-br from-indigo-950 via-slate-900 to-teal-800'
+                : cardTheme === 'paper'
+                  ? 'bg-gradient-to-br from-stone-900 via-stone-800 to-stone-700'
+                  : 'bg-gradient-to-br from-slate-900 via-slate-800 to-blue-800'
+            }`}
+          >
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-200">
               Wayfare Split · Trip Wrap-Up
             </p>
@@ -505,6 +378,19 @@ export function TripRecapModal({ isOpen, trip, onClose }: TripRecapModalProps) {
                   recap.currency,
                 )}{' '}
                 {recap.budgetSummary.isExceeded ? 'over cap' : 'under cap'}
+              </span>
+            </div>
+          )}
+
+          {recap.refundTotalMinor > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-800 tabular-nums">
+              <span>
+                Includes{' '}
+                <strong className="font-mono">
+                  {formatMinorUnits(recap.refundTotalMinor, recap.currency)}
+                </strong>{' '}
+                in refunds ({recap.refundCount}{' '}
+                {recap.refundCount === 1 ? 'credit' : 'credits'})
               </span>
             </div>
           )}
