@@ -49,6 +49,7 @@ import { sanitizeCategoryBudgets } from '../utils/budget';
 import { sanitizeExpenseLocation } from '../utils/expenseLocation';
 import { normalizeFriendPaymentHandles } from '../utils/paymentLinks';
 import { normalizePaidBySharesMinor } from '../utils/settlement';
+import { normalizeFriendStayDates } from '../utils/stayProration';
 import { sanitizeTravelerBudgetCapMinor } from '../utils/travelerBudget';
 import { normalizeTripState } from '../utils/tripLibrary';
 
@@ -95,11 +96,14 @@ function buildTripMetaDocFields(trip: TripState) {
   const friends = normalized.friends.slice(0, BLUEPRINT_LIMITS.friendsMax).map((f) => {
     const paymentHandles = normalizeFriendPaymentHandles(f.paymentHandles);
     const budgetCapMinor = sanitizeTravelerBudgetCapMinor(f.budgetCapMinor);
+    const stayDates = normalizeFriendStayDates(f.arrivalDate, f.departureDate);
     return {
       id: f.id.slice(0, 64),
       name: clampString(f.name, 40, 'Traveler'),
       ...(paymentHandles ? { paymentHandles } : {}),
       ...(budgetCapMinor !== undefined ? { budgetCapMinor } : {}),
+      ...(stayDates.arrivalDate ? { arrivalDate: stayDates.arrivalDate } : {}),
+      ...(stayDates.departureDate ? { departureDate: stayDates.departureDate } : {}),
     };
   });
 

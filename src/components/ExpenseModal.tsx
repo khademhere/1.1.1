@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   BookmarkPlus,
+  CalendarDays,
   LocateFixed,
   MapPin,
   Plus,
@@ -40,6 +41,11 @@ import {
   type ExchangeRateSuggestion,
 } from '../utils/exchangeRate';
 import { computeItemizedSplit } from '../utils/itemizedSplit';
+import {
+  computeNightsBetween,
+  computeStayNightWeights,
+  formatStayRangeLabel,
+} from '../utils/stayProration';
 import {
   computePercentageShares,
   computeWeightedShares,
@@ -179,6 +185,9 @@ export function ExpenseModal({
   const [splitMode, setSplitMode] = useState<SplitMode>('equal');
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
   const [weightInputs, setWeightInputs] = useState<Record<string, string>>({});
+  const [stayStartInput, setStayStartInput] = useState(tripStartDate);
+  const [stayEndInput, setStayEndInput] = useState(tripEndDate);
+  const [prorateNotice, setProrateNotice] = useState<string | null>(null);
   const [percentageInputs, setPercentageInputs] = useState<Record<string, string>>({});
   const [lineItemDrafts, setLineItemDrafts] = useState<DraftLineItem[]>([]);
   const [taxInput, setTaxInput] = useState('');
@@ -2692,6 +2701,105 @@ export function ExpenseModal({
               </div>
             ) : (
               <>
+                {splitMode === 'weighted' && tripStartDate && tripEndDate && (
+                  <div
+                    data-testid="prorate-nights-bar"
+                    className="mt-2 rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-2 space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-blue-900">
+                        <CalendarDays className="h-3.5 w-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+                        <span>Prorate lodging by nights stayed</span>
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="prorate-by-nights-button"
+                        onClick={() => {
+                          const start = stayStartInput || tripStartDate;
+                          const end = stayEndInput || tripEndDate;
+                          const result = computeStayNightWeights(friends, start, end);
+                          if (result.includedParticipantIds.length === 0) {
+                            setError('No travelers overlap those stay dates.');
+                            return;
+                          }
+                          setParticipantIds(result.includedParticipantIds);
+                          setWeightInputs((prev) => {
+                            const next = { ...prev };
+                            for (const id of result.includedParticipantIds) {
+                              next[id] = String(result.weights[id]);
+                            }
+                            return next;
+                          });
+                          const summaryParts = result.includedParticipantIds.map((id) => {
+                            const name = friends.find((f) => f.id === id)?.name ?? id;
+                            return `${name} ${result.weights[id]}n`;
+                          });
+                          setProrateNotice(`Applied: ${summaryParts.join(' · ')}`);
+                          if (error) setError(null);
+                        }}
+                        className="rounded-md bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-800 whitespace-nowrap"
+                      >
+                        Apply Nights
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-0.5 text-[10.5px] text-slate-600">
+                        <span>Check-in</span>
+                        <input
+                          type="date"
+                          data-testid="stay-prorate-checkin"
+                          value={stayStartInput || tripStartDate}
+                          onChange={(e) => {
+                            setStayStartInput(e.target.value);
+                            if (error) setError(null);
+                          }}
+                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                        />
+                      </label>
+                      <label className="space-y-0.5 text-[10.5px] text-slate-600">
+                        <span>Check-out</span>
+                        <input
+                          type="date"
+                          data-testid="stay-prorate-checkout"
+                          value={stayEndInput || tripEndDate}
+                          onChange={(e) => {
+                            setStayEndInput(e.target.value);
+                            if (error) setError(null);
+                          }}
+                          className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                        />
+                      </label>
+                    </div>
+                    {(() => {
+                      const start = stayStartInput || tripStartDate;
+                      const end = stayEndInput || tripEndDate;
+                      const nights = computeNightsBetween(start, end);
+                      const hasCustom = friends.some((f) => f.arrivalDate || f.departureDate);
+                      return (
+                        <p className="text-[11px] text-slate-600 tabular-nums">
+                          {prorateNotice ? (
+                            <span
+                              data-testid="prorate-applied-notice"
+                              className="font-semibold text-emerald-700"
+                            >
+                              {prorateNotice}
+                            </span>
+                          ) : (
+                            <>
+                              {nights > 0
+                                ? `${nights} ${nights === 1 ? 'night' : 'nights'} window`
+                                : 'Select a check-out date after check-in'}
+                              {hasCustom
+                                ? ' · Uses each traveler’s saved stay dates.'
+                                : ' · Tip: set arrival/departure dates in Spotlight to prorate uneven stays.'}
+                            </>
+                          )}
+                        </p>
+                      );
+                    })()}
+                  </div>
+                )}
+
                 {splitMode === 'percentage' && participantIds.length > 0 && (
                   <div className="mt-2 flex items-center justify-between gap-2 text-xs">
                     <span className="text-slate-500">
@@ -2741,11 +2849,21 @@ export function ExpenseModal({
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleParticipant(friend.id)}
-                            className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                            className="h-4 w-4 shrink-0 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
                           />
-                          <span className="truncate text-sm font-medium text-slate-800">
-                            {friend.name}
-                            {friend.id === myFriendId ? ' (You)' : ''}
+                          <span className="flex min-w-0 flex-col">
+                            <span className="truncate text-sm font-medium text-slate-800">
+                              {friend.name}
+                              {friend.id === myFriendId ? ' (You)' : ''}
+                            </span>
+                            {splitMode === 'weighted' &&
+                              tripStartDate &&
+                              tripEndDate &&
+                              formatStayRangeLabel(friend, tripStartDate, tripEndDate) && (
+                                <span className="truncate text-[10.5px] font-medium text-blue-700/80">
+                                  {formatStayRangeLabel(friend, tripStartDate, tripEndDate)}
+                                </span>
+                              )}
                           </span>
                         </label>
 

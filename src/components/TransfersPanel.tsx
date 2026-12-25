@@ -6,6 +6,7 @@ import {
   Copy,
   GitCompareArrows,
   MessageSquareText,
+  Network,
   QrCode,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -17,6 +18,7 @@ import {
   hasAnyPaymentHandle,
 } from '../utils/paymentLinks';
 import { compareSettlementPlans } from '../utils/rawIous';
+import { SettlementFlowGraph } from './SettlementFlowGraph';
 
 interface TransfersPanelProps {
   transfers: Transfer[];
@@ -57,7 +59,7 @@ export function TransfersPanel({
 }: TransfersPanelProps) {
   const [copied, setCopied] = useState(false);
   const [copiedReminderId, setCopiedReminderId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'minimum' | 'compare'>('minimum');
+  const [viewMode, setViewMode] = useState<'minimum' | 'flow' | 'compare'>('minimum');
 
   const comparison = useMemo(
     () => compareSettlementPlans(rawIous, transfers),
@@ -163,6 +165,23 @@ export function TransfersPanel({
             >
               Minimum ({transfers.length})
             </button>
+            {transfers.length > 0 && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'flow'}
+                data-testid="transfers-tab-flow"
+                onClick={() => setViewMode('flow')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  viewMode === 'flow'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Network className="h-3 w-3" aria-hidden="true" />
+                <span>Flow</span>
+              </button>
+            )}
             <button
               type="button"
               role="tab"
@@ -229,6 +248,20 @@ export function TransfersPanel({
             </div>
           )}
         </div>
+      )}
+
+      {viewMode === 'flow' && transfers.length > 0 && (
+        <SettlementFlowGraph
+          transfers={transfers}
+          currency={currency}
+          isLocked={isLocked}
+          onMarkPaid={onMarkPaid}
+          copiedReminderId={copiedReminderId}
+          onCopyReminder={(tx) => {
+            const recipient = friends.find((f) => f.id === tx.toId);
+            void handleCopyReminder(tx, recipient);
+          }}
+        />
       )}
 
       {viewMode === 'compare' && canCompare && (

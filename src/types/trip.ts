@@ -66,6 +66,8 @@ export interface Friend {
   name: string;
   paymentHandles?: FriendPaymentHandles;
   budgetCapMinor?: number;
+  arrivalDate?: string; // Optional YYYY-MM-DD arrival date for stay-night proration
+  departureDate?: string; // Optional YYYY-MM-DD departure date for stay-night proration
 }
 
 export type RecurrenceFrequency = 'weekly' | 'monthly';

@@ -23,6 +23,11 @@ interface LedgerInsightsDrawerProps {
   onDeleteRecurring: (ruleId: string) => void;
   onRestoreSkipped: (ruleId: string) => void;
   onUpdateFriendBudgetCap?: (friendId: string, budgetCapMinor: number | undefined) => void;
+  onUpdateFriendStayDates?: (
+    friendId: string,
+    dates: { arrivalDate?: string; departureDate?: string },
+  ) => void;
+  onOpenStatement?: (friendId: string) => void;
   isLocked?: boolean;
 }
 
@@ -42,6 +47,8 @@ export function LedgerInsightsDrawer({
   onDeleteRecurring,
   onRestoreSkipped,
   onUpdateFriendBudgetCap,
+  onUpdateFriendStayDates,
+  onOpenStatement,
   isLocked = false,
 }: LedgerInsightsDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('spotlight');
@@ -140,8 +147,12 @@ export function LedgerInsightsDrawer({
               friends={friends}
               selectedFriendId={selectedFriendId}
               myFriendId={myFriendId}
+              tripStartDate={tripStartDate}
+              tripEndDate={tripEndDate}
               onSelectFriend={onSelectFriend}
               onUpdateFriendBudgetCap={onUpdateFriendBudgetCap}
+              onUpdateFriendStayDates={onUpdateFriendStayDates}
+              onOpenStatement={onOpenStatement}
               currency={currency}
               isLocked={isLocked}
               embedded

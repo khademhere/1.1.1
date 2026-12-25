@@ -55,6 +55,7 @@ import {
 } from './components/TripManagerModal';
 import { TripMapView } from './components/TripMapView';
 import { TripPollsPanel } from './components/TripPollsPanel';
+import { TravelerStatementModal } from './components/TravelerStatementModal';
 import { TripRecapModal } from './components/TripRecapModal';
 import { TripTimelineView } from './components/TripTimelineView';
 import { UndoToast } from './components/UndoToast';
@@ -200,7 +201,12 @@ import { buildSettlementDescription } from './utils/settlementProof';
 import { addTagToList, collectTripTags, normalizeTagList } from './utils/tags';
 import { parseInviteInput } from './utils/cloudInvite';
 import { computeRawPairwiseIous } from './utils/rawIous';
+import {
+  formatStayRangeLabel,
+  normalizeFriendStayDates,
+} from './utils/stayProration';
 import { sanitizeTravelerBudgetCapMinor } from './utils/travelerBudget';
+import { buildTravelerStatementData } from './utils/travelerStatementPng';
 import { computeTravelerSpendStats } from './utils/travelerStats';
 import {
   LEGACY_TRIP_STORAGE_KEY,
@@ -410,6 +416,7 @@ export default function App() {
   );
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [statementFriendId, setStatementFriendId] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [autoStartCamera, setAutoStartCamera] = useState(false);
   const [initialSchedule, setInitialSchedule] = useState<'once' | RecurrenceFrequency>('once');
@@ -913,6 +920,23 @@ export default function App() {
           : start;
     return { startDate: start, endDate: end };
   }, [trip.startDate, trip.endDate, trip.expenses, todayStr]);
+
+  const activeStatement = useMemo(
+    () =>
+      statementFriendId
+        ? buildTravelerStatementData({
+            tripName: trip.tripName,
+            tripStartDate: tripDates.startDate,
+            tripEndDate: tripDates.endDate,
+            currency: trip.currency,
+            friends: trip.friends,
+            expenses: trip.expenses,
+            transfers,
+            friendId: statementFriendId,
+          })
+        : null,
+    [statementFriendId, trip, tripDates.startDate, tripDates.endDate, transfers],
+  );
 
   const defaultFxQuoteCurrency = useMemo(
     () => inferVolatilityTargetCurrency(trip),
@@ -1657,6 +1681,43 @@ export default function App() {
           sanitized !== undefined
             ? `Set personal budget cap for ${targetName} (${formatMinorUnits(sanitized, prev.currency)})`
             : `Removed personal budget cap for ${targetName}`,
+      });
+      return {
+        ...prev,
+        friends: nextFriends,
+        activityLog,
+      };
+    });
+  };
+
+  const handleUpdateFriendStayDates = (
+    friendId: string,
+    dates: { arrivalDate?: string; departureDate?: string },
+  ) => {
+    if (isTripLocked) return;
+    const normalized = normalizeFriendStayDates(dates.arrivalDate, dates.departureDate);
+    const targetName =
+      trip.friends.find((f) => f.id === friendId)?.name ?? 'Traveler';
+    setTripAndSyncMeta((prev) => {
+      const nextFriends = prev.friends.map((f) => {
+        if (f.id !== friendId) return f;
+        const { arrivalDate: _a, departureDate: _d, ...rest } = f;
+        return {
+          ...rest,
+          ...(normalized.arrivalDate ? { arrivalDate: normalized.arrivalDate } : {}),
+          ...(normalized.departureDate ? { departureDate: normalized.departureDate } : {}),
+        };
+      });
+      const label = formatStayRangeLabel(
+        normalized,
+        tripDates.startDate,
+        tripDates.endDate,
+      );
+      const { activityLog } = buildActivityAppend(prev, {
+        kind: 'trip-updated',
+        summary: label
+          ? `Updated stay dates for ${targetName} (${label})`
+          : `Reset ${targetName}'s stay dates to full trip`,
       });
       return {
         ...prev,
@@ -3448,6 +3509,8 @@ export default function App() {
                   tripEndDate={tripDates.endDate}
                   isLocked={isTripLocked}
                   onUpdateFriendBudgetCap={handleUpdateFriendBudgetCap}
+                  onUpdateFriendStayDates={handleUpdateFriendStayDates}
+                  onOpenStatement={setStatementFriendId}
                   onOpenAddRecurring={handleOpenAddRecurring}
                   onEditRecurring={handleEditRecurring}
                   onToggleRecurring={handleToggleRecurring}
@@ -3690,6 +3753,11 @@ export default function App() {
         isOpen={recapOpen}
         trip={trip}
         onClose={() => setRecapOpen(false)}
+      />
+
+      <TravelerStatementModal
+        statement={activeStatement}
+        onClose={() => setStatementFriendId(null)}
       />
 
       <ShortcutsModal

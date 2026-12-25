@@ -16,6 +16,7 @@ import { normalizeMilestones, sanitizeTripLockMetadata } from './itinerary';
 import { normalizeCustomCategories } from './customCategories';
 import { normalizeCashPoolEntries } from './cashPool';
 import { normalizeSplitPresets } from './splitPresets';
+import { normalizeFriendStayDates } from './stayProration';
 import { sanitizeTravelerBudgetCapMinor } from './travelerBudget';
 import {
   addDaysIso,
@@ -88,11 +89,14 @@ export function normalizeTripState(
     .map((f) => {
       const paymentHandles = normalizeFriendPaymentHandles(f.paymentHandles);
       const budgetCapMinor = sanitizeTravelerBudgetCapMinor(f.budgetCapMinor);
+      const stayDates = normalizeFriendStayDates(f.arrivalDate, f.departureDate);
       return {
         id: f.id.trim(),
         name: f.name.trim(),
         ...(paymentHandles ? { paymentHandles } : {}),
         ...(budgetCapMinor !== undefined ? { budgetCapMinor } : {}),
+        ...(stayDates.arrivalDate ? { arrivalDate: stayDates.arrivalDate } : {}),
+        ...(stayDates.departureDate ? { departureDate: stayDates.departureDate } : {}),
       };
     });
 

@@ -1,4 +1,11 @@
-import { Target, TrendingDown, TrendingUp, UserCheck } from 'lucide-react';
+import {
+  CalendarDays,
+  FileText,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  UserCheck,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { CurrencyCode, Friend } from '../types/trip';
 import {
@@ -8,6 +15,7 @@ import {
   getCurrencyConfig,
   parseAmountToMinorUnits,
 } from '../utils/currency';
+import { computeNightsBetween, formatStayRangeLabel } from '../utils/stayProration';
 import { computeTravelerBudgetStatus } from '../utils/travelerBudget';
 import type { TravelerSpendSummary } from '../utils/travelerStats';
 
@@ -16,8 +24,15 @@ interface TravelerSpotlightPanelProps {
   friends?: Friend[];
   selectedFriendId: string;
   myFriendId?: string | null;
+  tripStartDate?: string;
+  tripEndDate?: string;
   onSelectFriend: (friendId: string) => void;
   onUpdateFriendBudgetCap?: (friendId: string, budgetCapMinor: number | undefined) => void;
+  onUpdateFriendStayDates?: (
+    friendId: string,
+    dates: { arrivalDate?: string; departureDate?: string },
+  ) => void;
+  onOpenStatement?: (friendId: string) => void;
   currency: CurrencyCode;
   isLocked?: boolean;
   embedded?: boolean;
@@ -35,8 +50,12 @@ export function TravelerSpotlightPanel({
   friends = [],
   selectedFriendId,
   myFriendId,
+  tripStartDate = '',
+  tripEndDate = '',
   onSelectFriend,
   onUpdateFriendBudgetCap,
+  onUpdateFriendStayDates,
+  onOpenStatement,
   currency,
   isLocked = false,
   embedded = false,
@@ -50,6 +69,11 @@ export function TravelerSpotlightPanel({
   const [capInput, setCapInput] = useState('');
   const [capError, setCapError] = useState<string | null>(null);
 
+  const [editingStay, setEditingStay] = useState(false);
+  const [arrivalInput, setArrivalInput] = useState('');
+  const [departureInput, setDepartureInput] = useState('');
+  const [stayError, setStayError] = useState<string | null>(null);
+
   const activeFriendRecord = activeProfile
     ? friends.find((f) => f.id === activeProfile.friendId)
     : undefined;
@@ -62,11 +86,57 @@ export function TravelerSpotlightPanel({
         ? formatMinorUnitsInput(activeFriendRecord.budgetCapMinor, currency)
         : '',
     );
-  }, [activeProfile?.friendId, activeFriendRecord?.budgetCapMinor, currency]);
+    setEditingStay(false);
+    setStayError(null);
+    setArrivalInput(activeFriendRecord?.arrivalDate ?? tripStartDate);
+    setDepartureInput(activeFriendRecord?.departureDate ?? tripEndDate);
+  }, [
+    activeProfile?.friendId,
+    activeFriendRecord?.budgetCapMinor,
+    activeFriendRecord?.arrivalDate,
+    activeFriendRecord?.departureDate,
+    tripStartDate,
+    tripEndDate,
+    currency,
+  ]);
 
   if (!activeProfile) {
     return null;
   }
+
+  const stayLabel =
+    activeFriendRecord && tripStartDate && tripEndDate
+      ? formatStayRangeLabel(activeFriendRecord, tripStartDate, tripEndDate)
+      : null;
+  const fullTripNights =
+    tripStartDate && tripEndDate ? computeNightsBetween(tripStartDate, tripEndDate) : 0;
+
+  const handleSaveStay = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateFriendStayDates) return;
+    const arr = arrivalInput.trim();
+    const dep = departureInput.trim();
+    if (!arr && !dep) {
+      onUpdateFriendStayDates(activeProfile.friendId, {});
+      setEditingStay(false);
+      setStayError(null);
+      return;
+    }
+    if (!arr || !dep) {
+      setStayError('Pick both arrival and departure dates.');
+      return;
+    }
+    if (dep < arr) {
+      setStayError('Departure date must be on or after arrival.');
+      return;
+    }
+    onUpdateFriendStayDates(activeProfile.friendId, {
+      arrivalDate: arr,
+      departureDate: dep,
+    });
+    setEditingStay(false);
+    setStayError(null);
+  };
 
   const budgetStatus = computeTravelerBudgetStatus(
     activeProfile.shareTripMinor,
@@ -137,33 +207,48 @@ export function TravelerSpotlightPanel({
           </div>
         )}
 
-        {/* Traveler Selector */}
-        <div
-          role="tablist"
-          aria-label="Select traveler to inspect"
-          className="flex items-center gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1"
-        >
-          {summary.profiles.map((profile) => {
-            const active = profile.friendId === activeProfile.friendId;
-            return (
-              <button
-                key={profile.friendId}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`spotlight-tab-${profile.friendId}`}
-                onClick={() => onSelectFriend(profile.friendId)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                  active
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {profile.name}
-                {profile.friendId === myFriendId ? ' (You)' : ''}
-              </button>
-            );
-          })}
+        {/* Traveler Selector + Statement Action */}
+        <div className="flex items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="Select traveler to inspect"
+            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1"
+          >
+            {summary.profiles.map((profile) => {
+              const active = profile.friendId === activeProfile.friendId;
+              return (
+                <button
+                  key={profile.friendId}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`spotlight-tab-${profile.friendId}`}
+                  onClick={() => onSelectFriend(profile.friendId)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {profile.name}
+                  {profile.friendId === myFriendId ? ' (You)' : ''}
+                </button>
+              );
+            })}
+          </div>
+
+          {onOpenStatement && (
+            <button
+              type="button"
+              data-testid="spotlight-statement-button"
+              onClick={() => onOpenStatement(activeProfile.friendId)}
+              title={`Open shareable statement card for ${activeProfile.name}`}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              <FileText className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+              <span>Statement</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -371,6 +456,117 @@ export function TravelerSpotlightPanel({
           ) : (
             <p className="text-[11px] text-slate-500">
               No personal spending cap set for {activeProfile.name}.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Stay Dates for Prorated Lodging */}
+      {(onUpdateFriendStayDates || stayLabel) && (
+        <div
+          data-testid="spotlight-stay-dates-section"
+          className={`border-b border-slate-200 bg-slate-50/30 space-y-2 ${
+            embedded ? 'px-4 py-2.5' : 'px-5 py-3'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+              <CalendarDays className="h-3.5 w-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+              <span>Stay Dates</span>
+            </span>
+            {onUpdateFriendStayDates && !isLocked && !editingStay && (
+              <button
+                type="button"
+                data-testid="spotlight-edit-stay-button"
+                onClick={() => {
+                  setArrivalInput(activeFriendRecord?.arrivalDate ?? tripStartDate);
+                  setDepartureInput(activeFriendRecord?.departureDate ?? tripEndDate);
+                  setStayError(null);
+                  setEditingStay(true);
+                }}
+                className="text-[11px] font-medium text-blue-700 hover:underline whitespace-nowrap"
+              >
+                {stayLabel ? 'Edit dates' : 'Set dates'}
+              </button>
+            )}
+          </div>
+
+          {editingStay ? (
+            <form onSubmit={handleSaveStay} className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="space-y-0.5 text-[10.5px] text-slate-500">
+                  <span>Arrival</span>
+                  <input
+                    type="date"
+                    data-testid="spotlight-arrival-input"
+                    value={arrivalInput}
+                    onChange={(e) => {
+                      setArrivalInput(e.target.value);
+                      if (stayError) setStayError(null);
+                    }}
+                    className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                </label>
+                <label className="space-y-0.5 text-[10.5px] text-slate-500">
+                  <span>Departure</span>
+                  <input
+                    type="date"
+                    data-testid="spotlight-departure-input"
+                    value={departureInput}
+                    onChange={(e) => {
+                      setDepartureInput(e.target.value);
+                      if (stayError) setStayError(null);
+                    }}
+                    className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                </label>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="submit"
+                  data-testid="spotlight-save-stay-button"
+                  className="rounded-md bg-blue-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-800 whitespace-nowrap"
+                >
+                  Save dates
+                </button>
+                {stayLabel && (
+                  <button
+                    type="button"
+                    data-testid="spotlight-clear-stay-button"
+                    onClick={() => {
+                      onUpdateFriendStayDates?.(activeProfile.friendId, {});
+                      setEditingStay(false);
+                      setStayError(null);
+                    }}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap"
+                  >
+                    Full trip
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingStay(false);
+                    setStayError(null);
+                  }}
+                  className="rounded-md px-1.5 py-1 text-xs font-medium text-slate-500 hover:text-slate-800"
+                >
+                  Cancel
+                </button>
+              </div>
+              {stayError && (
+                <p role="alert" className="text-[11px] font-medium text-rose-700">
+                  {stayError}
+                </p>
+              )}
+            </form>
+          ) : (
+            <p className="text-[11px] text-slate-600 tabular-nums" data-testid="spotlight-stay-summary">
+              {stayLabel ? (
+                <span className="font-medium text-slate-800">{stayLabel}</span>
+              ) : (
+                `Full trip${fullTripNights > 0 ? ` (${fullTripNights} ${fullTripNights === 1 ? 'night' : 'nights'})` : ''} — used to prorate lodging splits.`
+              )}
             </p>
           )}
         </div>
