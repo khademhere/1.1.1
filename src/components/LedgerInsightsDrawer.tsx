@@ -22,6 +22,8 @@ interface LedgerInsightsDrawerProps {
   onToggleRecurring: (ruleId: string) => void;
   onDeleteRecurring: (ruleId: string) => void;
   onRestoreSkipped: (ruleId: string) => void;
+  onUpdateFriendBudgetCap?: (friendId: string, budgetCapMinor: number | undefined) => void;
+  isLocked?: boolean;
 }
 
 export function LedgerInsightsDrawer({
@@ -39,6 +41,8 @@ export function LedgerInsightsDrawer({
   onToggleRecurring,
   onDeleteRecurring,
   onRestoreSkipped,
+  onUpdateFriendBudgetCap,
+  isLocked = false,
 }: LedgerInsightsDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>('spotlight');
   const [expanded, setExpanded] = useState(true);
@@ -133,10 +137,13 @@ export function LedgerInsightsDrawer({
           {effectiveTab === 'spotlight' ? (
             <TravelerSpotlightPanel
               summary={summary}
+              friends={friends}
               selectedFriendId={selectedFriendId}
               myFriendId={myFriendId}
               onSelectFriend={onSelectFriend}
+              onUpdateFriendBudgetCap={onUpdateFriendBudgetCap}
               currency={currency}
+              isLocked={isLocked}
               embedded
             />
           ) : (

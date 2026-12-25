@@ -199,6 +199,8 @@ import {
 import { buildSettlementDescription } from './utils/settlementProof';
 import { addTagToList, collectTripTags, normalizeTagList } from './utils/tags';
 import { parseInviteInput } from './utils/cloudInvite';
+import { computeRawPairwiseIous } from './utils/rawIous';
+import { sanitizeTravelerBudgetCapMinor } from './utils/travelerBudget';
 import { computeTravelerSpendStats } from './utils/travelerStats';
 import {
   LEGACY_TRIP_STORAGE_KEY,
@@ -787,6 +789,11 @@ export default function App() {
   const transfers = useMemo(
     () => computeMinimumTransfers(effectiveBalances),
     [effectiveBalances],
+  );
+
+  const rawIous = useMemo(
+    () => computeRawPairwiseIous(trip.friends, trip.expenses),
+    [trip.friends, trip.expenses],
   );
 
   const preLockAuditReport = useMemo(
@@ -1618,6 +1625,38 @@ export default function App() {
         summary: paymentHandles
           ? `Updated payment handles for ${targetName}`
           : `Cleared payment handles for ${targetName}`,
+      });
+      return {
+        ...prev,
+        friends: nextFriends,
+        activityLog,
+      };
+    });
+  };
+
+  const handleUpdateFriendBudgetCap = (
+    friendId: string,
+    budgetCapMinor: number | undefined,
+  ) => {
+    if (isTripLocked) return;
+    const sanitized = sanitizeTravelerBudgetCapMinor(budgetCapMinor);
+    const targetName =
+      trip.friends.find((f) => f.id === friendId)?.name ?? 'Traveler';
+    setTripAndSyncMeta((prev) => {
+      const nextFriends = prev.friends.map((f) => {
+        if (f.id !== friendId) return f;
+        if (sanitized !== undefined) {
+          return { ...f, budgetCapMinor: sanitized };
+        }
+        const { budgetCapMinor: _omit, ...rest } = f;
+        return rest;
+      });
+      const { activityLog } = buildActivityAppend(prev, {
+        kind: 'trip-updated',
+        summary:
+          sanitized !== undefined
+            ? `Set personal budget cap for ${targetName} (${formatMinorUnits(sanitized, prev.currency)})`
+            : `Removed personal budget cap for ${targetName}`,
       });
       return {
         ...prev,
@@ -3364,6 +3403,7 @@ export default function App() {
               <div className="space-y-6 lg:col-span-5">
                 <TransfersPanel
                   transfers={transfers}
+                  rawIous={rawIous}
                   friends={trip.friends}
                   tripName={trip.tripName}
                   hasExpenses={tripReceiptCount > 0}
@@ -3406,6 +3446,8 @@ export default function App() {
                   currency={trip.currency}
                   tripStartDate={tripDates.startDate}
                   tripEndDate={tripDates.endDate}
+                  isLocked={isTripLocked}
+                  onUpdateFriendBudgetCap={handleUpdateFriendBudgetCap}
                   onOpenAddRecurring={handleOpenAddRecurring}
                   onEditRecurring={handleEditRecurring}
                   onToggleRecurring={handleToggleRecurring}

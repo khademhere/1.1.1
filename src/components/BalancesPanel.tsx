@@ -14,6 +14,7 @@ import {
   formatCompactHandlesSummary,
   normalizeFriendPaymentHandles,
 } from '../utils/paymentLinks';
+import { computeTravelerBudgetStatus } from '../utils/travelerBudget';
 
 interface BalancesPanelProps {
   balances: PersonBalance[];
@@ -204,6 +205,44 @@ export function BalancesPanel({
                             Paid {formatMinorUnits(person.paidTripMinor, currency)} · Share{' '}
                             {formatMinorUnits(person.shareTripMinor, currency)}
                           </p>
+                          {(() => {
+                            const budget = computeTravelerBudgetStatus(
+                              person.shareTripMinor,
+                              friendRecord?.budgetCapMinor,
+                            );
+                            if (!budget.hasCap || budget.capMinor === null) return null;
+                            const barClass =
+                              budget.level === 'over'
+                                ? 'bg-rose-600'
+                                : budget.level === 'warning'
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-600';
+                            const textClass =
+                              budget.level === 'over'
+                                ? 'text-rose-700'
+                                : budget.level === 'warning'
+                                  ? 'text-amber-700'
+                                  : 'text-emerald-700';
+                            return (
+                              <div
+                                data-testid={`balance-budget-cap-${person.friendId}`}
+                                className="mt-1 space-y-0.5 max-w-[200px]"
+                              >
+                                <div className="h-1 w-full overflow-hidden rounded-full bg-slate-100">
+                                  <div
+                                    className={`h-full transition-all duration-200 ${barClass}`}
+                                    style={{ width: `${budget.barPercent}%` }}
+                                  />
+                                </div>
+                                <p className={`text-[10.5px] font-medium tabular-nums ${textClass}`}>
+                                  Cap {formatMinorUnits(budget.capMinor, currency)} ·{' '}
+                                  {budget.level === 'over'
+                                    ? `${formatMinorUnits(budget.overByMinor, currency)} over`
+                                    : `${budget.percentUsed}% used`}
+                                </p>
+                              </div>
+                            );
+                          })()}
                           {handlesSummary && (
                             <p className="truncate text-[11px] font-mono text-slate-400">
                               {handlesSummary}

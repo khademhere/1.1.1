@@ -1,14 +1,25 @@
-import { TrendingDown, TrendingUp, UserCheck } from 'lucide-react';
-import type { CurrencyCode } from '../types/trip';
-import { formatMinorUnits, formatSignedMinorUnits } from '../utils/currency';
+import { Target, TrendingDown, TrendingUp, UserCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { CurrencyCode, Friend } from '../types/trip';
+import {
+  formatMinorUnits,
+  formatMinorUnitsInput,
+  formatSignedMinorUnits,
+  getCurrencyConfig,
+  parseAmountToMinorUnits,
+} from '../utils/currency';
+import { computeTravelerBudgetStatus } from '../utils/travelerBudget';
 import type { TravelerSpendSummary } from '../utils/travelerStats';
 
 interface TravelerSpotlightPanelProps {
   summary: TravelerSpendSummary;
+  friends?: Friend[];
   selectedFriendId: string;
   myFriendId?: string | null;
   onSelectFriend: (friendId: string) => void;
+  onUpdateFriendBudgetCap?: (friendId: string, budgetCapMinor: number | undefined) => void;
   currency: CurrencyCode;
+  isLocked?: boolean;
   embedded?: boolean;
 }
 
@@ -21,10 +32,13 @@ const CATEGORY_BAR_COLOR: Record<string, string> = {
 
 export function TravelerSpotlightPanel({
   summary,
+  friends = [],
   selectedFriendId,
   myFriendId,
   onSelectFriend,
+  onUpdateFriendBudgetCap,
   currency,
+  isLocked = false,
   embedded = false,
 }: TravelerSpotlightPanelProps) {
   const activeProfile =
@@ -32,9 +46,53 @@ export function TravelerSpotlightPanel({
     summary.profiles[0] ??
     null;
 
+  const [editingCap, setEditingCap] = useState(false);
+  const [capInput, setCapInput] = useState('');
+  const [capError, setCapError] = useState<string | null>(null);
+
+  const activeFriendRecord = activeProfile
+    ? friends.find((f) => f.id === activeProfile.friendId)
+    : undefined;
+
+  useEffect(() => {
+    setEditingCap(false);
+    setCapError(null);
+    setCapInput(
+      activeFriendRecord?.budgetCapMinor
+        ? formatMinorUnitsInput(activeFriendRecord.budgetCapMinor, currency)
+        : '',
+    );
+  }, [activeProfile?.friendId, activeFriendRecord?.budgetCapMinor, currency]);
+
   if (!activeProfile) {
     return null;
   }
+
+  const budgetStatus = computeTravelerBudgetStatus(
+    activeProfile.shareTripMinor,
+    activeFriendRecord?.budgetCapMinor,
+  );
+  const currencyConfig = getCurrencyConfig(currency);
+
+  const handleSaveCap = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateFriendBudgetCap) return;
+    const trimmed = capInput.trim();
+    if (!trimmed) {
+      onUpdateFriendBudgetCap(activeProfile.friendId, undefined);
+      setEditingCap(false);
+      setCapError(null);
+      return;
+    }
+    const parsed = parseAmountToMinorUnits(trimmed, currency);
+    if (!parsed) {
+      setCapError('Enter a positive budget amount.');
+      return;
+    }
+    onUpdateFriendBudgetCap(activeProfile.friendId, parsed);
+    setEditingCap(false);
+    setCapError(null);
+  };
 
   const isPositiveNet = activeProfile.netMinor > 0;
   const isNegativeNet = activeProfile.netMinor < 0;
@@ -161,6 +219,162 @@ export function TravelerSpotlightPanel({
           </p>
         </div>
       </div>
+
+      {/* Personal Budget Cap */}
+      {(onUpdateFriendBudgetCap || budgetStatus.hasCap) && (
+        <div
+          data-testid="spotlight-budget-cap-section"
+          className={`border-b border-slate-200 bg-slate-50/50 space-y-2 ${
+            embedded ? 'px-4 py-3' : 'px-5 py-3.5'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+              <Target className="h-3.5 w-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+              <span>Personal Budget Cap</span>
+              {budgetStatus.hasCap && (
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                    budgetStatus.level === 'over'
+                      ? 'bg-rose-100 text-rose-800'
+                      : budgetStatus.level === 'warning'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {budgetStatus.level === 'over'
+                    ? 'Over Cap'
+                    : budgetStatus.level === 'warning'
+                      ? 'Near Cap'
+                      : 'On Track'}
+                </span>
+              )}
+            </span>
+
+            {onUpdateFriendBudgetCap && !isLocked && !editingCap && (
+              <button
+                type="button"
+                data-testid="spotlight-edit-cap-button"
+                onClick={() => {
+                  setCapInput(
+                    activeFriendRecord?.budgetCapMinor
+                      ? formatMinorUnitsInput(activeFriendRecord.budgetCapMinor, currency)
+                      : '',
+                  );
+                  setCapError(null);
+                  setEditingCap(true);
+                }}
+                className="text-[11px] font-medium text-blue-700 hover:underline whitespace-nowrap"
+              >
+                {budgetStatus.hasCap ? 'Edit cap' : 'Set cap'}
+              </button>
+            )}
+          </div>
+
+          {editingCap ? (
+            <form onSubmit={handleSaveCap} className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1">
+                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-slate-400">
+                    {currencyConfig.symbol}
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    data-testid="spotlight-cap-input"
+                    aria-label={`Personal budget cap for ${activeProfile.name}`}
+                    value={capInput}
+                    onChange={(e) => {
+                      setCapInput(e.target.value);
+                      if (capError) setCapError(null);
+                    }}
+                    placeholder={currencyConfig.decimals === 0 ? '50000' : '500.00'}
+                    autoFocus
+                    className="w-full rounded-md border border-slate-200 bg-white py-1 pl-7 pr-2 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  data-testid="spotlight-save-cap-button"
+                  className="rounded-md bg-blue-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-800 whitespace-nowrap"
+                >
+                  Save
+                </button>
+                {budgetStatus.hasCap && (
+                  <button
+                    type="button"
+                    data-testid="spotlight-clear-cap-button"
+                    onClick={() => {
+                      onUpdateFriendBudgetCap?.(activeProfile.friendId, undefined);
+                      setEditingCap(false);
+                      setCapError(null);
+                    }}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCap(false);
+                    setCapError(null);
+                  }}
+                  className="rounded-md px-1.5 py-1 text-xs font-medium text-slate-500 hover:text-slate-800"
+                >
+                  Cancel
+                </button>
+              </div>
+              {capError && (
+                <p role="alert" className="text-[11px] font-medium text-rose-700">
+                  {capError}
+                </p>
+              )}
+            </form>
+          ) : budgetStatus.hasCap && budgetStatus.capMinor !== null ? (
+            <div className="space-y-1">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
+                <div
+                  className={`h-full transition-all duration-200 ${
+                    budgetStatus.level === 'over'
+                      ? 'bg-rose-600'
+                      : budgetStatus.level === 'warning'
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-600'
+                  }`}
+                  style={{ width: `${budgetStatus.barPercent}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                <span className="font-mono text-slate-600">
+                  {formatMinorUnits(budgetStatus.spentMinor, currency)} of{' '}
+                  <strong className="text-slate-900">
+                    {formatMinorUnits(budgetStatus.capMinor, currency)}
+                  </strong>{' '}
+                  ({budgetStatus.percentUsed}%)
+                </span>
+                <span
+                  className={`font-mono font-semibold ${
+                    budgetStatus.level === 'over'
+                      ? 'text-rose-700'
+                      : budgetStatus.level === 'warning'
+                        ? 'text-amber-700'
+                        : 'text-emerald-700'
+                  }`}
+                >
+                  {budgetStatus.level === 'over'
+                    ? `${formatMinorUnits(budgetStatus.overByMinor, currency)} over`
+                    : `${formatMinorUnits(budgetStatus.remainingMinor ?? 0, currency)} left`}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-500">
+              No personal spending cap set for {activeProfile.name}.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Category Stats */}
       <div className={embedded ? 'p-4 space-y-3' : 'p-5 space-y-3'}>

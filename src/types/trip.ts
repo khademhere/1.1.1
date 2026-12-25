@@ -65,6 +65,7 @@ export interface Friend {
   id: string;
   name: string;
   paymentHandles?: FriendPaymentHandles;
+  budgetCapMinor?: number;
 }
 
 export type RecurrenceFrequency = 'weekly' | 'monthly';

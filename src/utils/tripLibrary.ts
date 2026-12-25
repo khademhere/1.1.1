@@ -16,6 +16,7 @@ import { normalizeMilestones, sanitizeTripLockMetadata } from './itinerary';
 import { normalizeCustomCategories } from './customCategories';
 import { normalizeCashPoolEntries } from './cashPool';
 import { normalizeSplitPresets } from './splitPresets';
+import { sanitizeTravelerBudgetCapMinor } from './travelerBudget';
 import {
   addDaysIso,
   deriveDefaultTripDates,
@@ -86,9 +87,13 @@ export function normalizeTripState(
     )
     .map((f) => {
       const paymentHandles = normalizeFriendPaymentHandles(f.paymentHandles);
-      return paymentHandles
-        ? { id: f.id.trim(), name: f.name.trim(), paymentHandles }
-        : { id: f.id.trim(), name: f.name.trim() };
+      const budgetCapMinor = sanitizeTravelerBudgetCapMinor(f.budgetCapMinor);
+      return {
+        id: f.id.trim(),
+        name: f.name.trim(),
+        ...(paymentHandles ? { paymentHandles } : {}),
+        ...(budgetCapMinor !== undefined ? { budgetCapMinor } : {}),
+      };
     });
 
   const safeFriends =

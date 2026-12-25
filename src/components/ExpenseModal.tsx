@@ -1876,43 +1876,120 @@ export function ExpenseModal({
               </div>
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {friends.map((f) => (
-                  <div
-                    key={f.id}
-                    className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1.5"
-                  >
-                    <label
-                      htmlFor={`payer-share-${f.id}`}
-                      className="min-w-0 truncate text-xs font-medium text-slate-800"
+                {friends.map((f) => {
+                  const currentPaid = multiPayerSummary.shares[f.id] ?? 0;
+                  const remainingToFill =
+                    parsedTotalMinor !== null && !multiPayerSummary.invalid
+                      ? parsedTotalMinor - multiPayerSummary.sum
+                      : 0;
+                  const canFill = remainingToFill > 0;
+                  return (
+                    <div
+                      key={f.id}
+                      className="flex items-center justify-between gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5"
                     >
-                      {f.name}
-                      {f.id === myFriendId ? ' (You)' : ''}
-                    </label>
-                    <div className="relative w-24 shrink-0">
-                      <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-[11px] text-slate-400">
-                        {baseCurrencyConfig.symbol}
-                      </span>
-                      <input
-                        id={`payer-share-${f.id}`}
-                        data-testid={`payer-share-input-${f.id}`}
-                        type="text"
-                        inputMode="decimal"
-                        value={payerInputs[f.id] ?? ''}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setPayerInputs((prev) => ({
-                            ...prev,
-                            [f.id]: val,
-                          }));
-                          if (error) setError(null);
-                        }}
-                        placeholder={baseCurrencyConfig.decimals === 0 ? '0' : '0.00'}
-                        className="w-full rounded border border-slate-200 bg-white py-1 pl-6 pr-2 text-right font-mono text-xs text-slate-900 placeholder:text-slate-300 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                      />
+                      <label
+                        htmlFor={`payer-share-${f.id}`}
+                        className="min-w-0 truncate text-xs font-medium text-slate-800"
+                      >
+                        {f.name}
+                        {f.id === myFriendId ? ' (You)' : ''}
+                      </label>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {canFill && (
+                          <button
+                            type="button"
+                            data-testid={`payer-fill-remaining-${f.id}`}
+                            onClick={() => {
+                              const nextVal = currentPaid + remainingToFill;
+                              setPayerInputs((prev) => ({
+                                ...prev,
+                                [f.id]: formatMinorUnitsInput(nextVal, currency),
+                              }));
+                              if (error) setError(null);
+                            }}
+                            title={`Add remaining ${formatMinorUnits(remainingToFill, currency)} to ${f.name}`}
+                            className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 hover:bg-blue-50 transition-colors whitespace-nowrap"
+                          >
+                            Fill
+                          </button>
+                        )}
+                        <div className="relative w-24 shrink-0">
+                          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 font-mono text-[11px] text-slate-400">
+                            {baseCurrencyConfig.symbol}
+                          </span>
+                          <input
+                            id={`payer-share-${f.id}`}
+                            data-testid={`payer-share-input-${f.id}`}
+                            type="text"
+                            inputMode="decimal"
+                            value={payerInputs[f.id] ?? ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setPayerInputs((prev) => ({
+                                ...prev,
+                                [f.id]: val,
+                              }));
+                              if (error) setError(null);
+                            }}
+                            placeholder={baseCurrencyConfig.decimals === 0 ? '0' : '0.00'}
+                            className="w-full rounded border border-slate-200 bg-white py-1 pl-6 pr-2 text-right font-mono text-xs text-slate-900 placeholder:text-slate-300 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                          />
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
+
+              {multiPayerSummary.sum > 0 && parsedTotalMinor !== null && parsedTotalMinor > 0 && (
+                <div className="space-y-1" aria-label="Payer contribution breakdown">
+                  <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+                    {friends.map((f, idx) => {
+                      const amt = multiPayerSummary.shares[f.id] ?? 0;
+                      if (amt <= 0) return null;
+                      const pct = (amt / Math.max(parsedTotalMinor, multiPayerSummary.sum)) * 100;
+                      const palette = [
+                        'bg-blue-600',
+                        'bg-indigo-500',
+                        'bg-emerald-600',
+                        'bg-amber-500',
+                        'bg-rose-500',
+                        'bg-cyan-600',
+                      ];
+                      return (
+                        <div
+                          key={f.id}
+                          style={{ width: `${pct}%` }}
+                          className={`h-full transition-all duration-150 ${palette[idx % palette.length]}`}
+                          title={`${f.name}: ${formatMinorUnits(amt, currency)} (${Math.round((amt / parsedTotalMinor) * 100)}%)`}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-slate-500 tabular-nums">
+                    {friends.map((f, idx) => {
+                      const amt = multiPayerSummary.shares[f.id] ?? 0;
+                      if (amt <= 0) return null;
+                      const dots = [
+                        'bg-blue-600',
+                        'bg-indigo-500',
+                        'bg-emerald-600',
+                        'bg-amber-500',
+                        'bg-rose-500',
+                        'bg-cyan-600',
+                      ];
+                      return (
+                        <span key={f.id} className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span className={`h-1.5 w-1.5 rounded-full ${dots[idx % dots.length]}`} aria-hidden="true" />
+                          <span className="font-medium text-slate-700">{f.name}</span>
+                          <span className="font-mono">{Math.round((amt / parsedTotalMinor) * 100)}%</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {parsedTotalMinor !== null && (
                 <p

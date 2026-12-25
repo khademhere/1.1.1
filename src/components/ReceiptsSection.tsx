@@ -42,6 +42,7 @@ import {
   filterTripExpenses,
   formatExpensePayersLabel,
   getSignedExpenseAmountMinor,
+  isMultiPayerExpense,
 } from '../utils/settlement';
 import {
   DEFAULT_TAG_SUGGESTIONS,
@@ -1147,6 +1148,14 @@ export function ReceiptsSection({
                           )}
                           <span aria-hidden="true">·</span>
                           <span>{exp.isRefund ? `Refunded to ${payerLabel}` : `Paid by ${payerLabel}`}</span>
+                          {isMultiPayerExpense(exp) && (
+                            <span
+                              data-testid={`multi-payer-badge-${exp.id}`}
+                              className="inline-flex items-center rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700"
+                            >
+                              Split paid
+                            </span>
+                          )}
                           <span aria-hidden="true">·</span>
                           <span>{formatParticipantSummary(exp)}</span>
                           {exp.originalCurrency &&
