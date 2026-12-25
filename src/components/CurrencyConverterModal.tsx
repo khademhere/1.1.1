@@ -1,6 +1,6 @@
-import { ArrowLeftRight, Loader2, RefreshCw, X } from 'lucide-react';
+import { Activity, ArrowLeftRight, Loader2, RefreshCw, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { CurrencyCode } from '../types/trip';
+import type { CurrencyCode, Expense } from '../types/trip';
 import {
   CONVERTER_CURRENCIES,
   type LiveRatesTable,
@@ -10,10 +10,22 @@ import {
   formatExchangeRate,
   getConverterCurrencyMeta,
 } from '../utils/exchangeRate';
+import type { FxVolatilityReport } from '../utils/fxVolatility';
+import { FxVolatilityPanel } from './FxVolatilityPanel';
+
+export type CurrencyConverterTab = 'converter' | 'volatility';
 
 interface CurrencyConverterModalProps {
   isOpen: boolean;
   tripCurrency: CurrencyCode;
+  initialTab?: CurrencyConverterTab;
+  defaultQuoteCurrency?: string;
+  bookingDate?: string;
+  settlementDate?: string;
+  totalTripSpendMinor?: number;
+  expenses?: Expense[];
+  todayIso?: string;
+  onVolatilityReportChange?: (report: FxVolatilityReport | null) => void;
   onClose: () => void;
 }
 
@@ -22,10 +34,28 @@ const PRESET_AMOUNTS = ['10', '50', '100', '1000'] as const;
 export function CurrencyConverterModal({
   isOpen,
   tripCurrency,
+  initialTab = 'converter',
+  defaultQuoteCurrency,
+  bookingDate,
+  settlementDate,
+  totalTripSpendMinor = 0,
+  expenses = [],
+  todayIso,
+  onVolatilityReportChange,
   onClose,
 }: CurrencyConverterModalProps) {
   const defaultFrom = tripCurrency === 'JPY' ? 'USD' : 'JPY';
+  const safeToday = todayIso ?? new Date().toISOString().slice(0, 10);
+  const safeBookingDate = bookingDate ?? safeToday;
+  const safeSettlementDate = settlementDate ?? safeToday;
+  const safeQuoteCurrency =
+    defaultQuoteCurrency && defaultQuoteCurrency !== tripCurrency
+      ? defaultQuoteCurrency
+      : tripCurrency === 'JPY'
+        ? 'USD'
+        : 'JPY';
 
+  const [activeTab, setActiveTab] = useState<CurrencyConverterTab>(initialTab);
   const [amountInput, setAmountInput] = useState('1000');
   const [fromCurrency, setFromCurrency] = useState<string>(defaultFrom);
   const [toCurrency, setToCurrency] = useState<string>(tripCurrency);
@@ -36,10 +66,11 @@ export function CurrencyConverterModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    setActiveTab(initialTab);
     setToCurrency(tripCurrency);
     setFromCurrency((prev) => (prev === tripCurrency ? (tripCurrency === 'JPY' ? 'USD' : 'JPY') : prev));
     setAmountInput(tripCurrency === 'JPY' ? '100' : '1000');
-  }, [isOpen, tripCurrency]);
+  }, [isOpen, tripCurrency, initialTab]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -53,7 +84,7 @@ export function CurrencyConverterModal({
   }, [isOpen, onClose]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || activeTab !== 'converter') return;
 
     const controller = new AbortController();
     setLoading(true);
@@ -76,7 +107,7 @@ export function CurrencyConverterModal({
       });
 
     return () => controller.abort();
-  }, [isOpen, fromCurrency, refreshTick]);
+  }, [isOpen, activeTab, fromCurrency, refreshTick]);
 
   const fromMeta = useMemo(
     () => getConverterCurrencyMeta(fromCurrency),
@@ -145,10 +176,14 @@ export function CurrencyConverterModal({
               id="fx-converter-title"
               className="font-display text-lg font-semibold text-slate-900"
             >
-              Currency Converter
+              {activeTab === 'volatility'
+                ? 'FX Volatility & Rate Shift'
+                : 'Currency Converter'}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Live exchange rates across multi-country trip currencies.
+              {activeTab === 'volatility'
+                ? 'Compare ECB exchange rates between booking and settlement dates.'
+                : 'Live exchange rates across multi-country trip currencies.'}
             </p>
           </div>
           <button
@@ -161,7 +196,59 @@ export function CurrencyConverterModal({
           </button>
         </div>
 
+        <div className="border-b border-slate-200 px-5 py-2.5 bg-slate-50/60">
+          <div
+            role="tablist"
+            aria-label="FX tool mode"
+            className="inline-flex rounded-lg bg-slate-200/70 p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'converter'}
+              data-testid="tab-fx-converter"
+              onClick={() => setActiveTab('converter')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeTab === 'converter'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Quick Converter</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'volatility'}
+              data-testid="tab-fx-volatility"
+              onClick={() => setActiveTab('volatility')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                activeTab === 'volatility'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Booking vs Settlement</span>
+            </button>
+          </div>
+        </div>
+
         <div className="space-y-4 p-5">
+          {activeTab === 'volatility' ? (
+            <FxVolatilityPanel
+              tripCurrency={tripCurrency}
+              defaultQuoteCurrency={safeQuoteCurrency}
+              bookingDate={safeBookingDate}
+              settlementDate={safeSettlementDate}
+              totalTripSpendMinor={totalTripSpendMinor}
+              expenses={expenses}
+              todayIso={safeToday}
+              onReportChange={onVolatilityReportChange}
+            />
+          ) : (
+          <>
           {/* Amount & Quick Presets */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -399,6 +486,8 @@ export function CurrencyConverterModal({
                 })}
               </ul>
             </div>
+          )}
+          </>
           )}
         </div>
 

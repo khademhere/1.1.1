@@ -16,7 +16,16 @@ import { CashPoolModal } from './components/CashPoolModal';
 import { CloudShareModal } from './components/CloudShareModal';
 import { CommandPalette } from './components/CommandPalette';
 import { CsvImportModal } from './components/CsvImportModal';
-import { CurrencyConverterModal } from './components/CurrencyConverterModal';
+import {
+  CurrencyConverterModal,
+  type CurrencyConverterTab,
+} from './components/CurrencyConverterModal';
+import {
+  type FxVolatilityReport,
+  analyzeFxVolatility,
+  fetchHistoricalRateSeries,
+  inferVolatilityTargetCurrency,
+} from './utils/fxVolatility';
 import { CustomCategoriesModal } from './components/CustomCategoriesModal';
 import { ExpenseModal } from './components/ExpenseModal';
 import { LedgerInsightsDrawer } from './components/LedgerInsightsDrawer';
@@ -393,6 +402,10 @@ export default function App() {
 
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [converterOpen, setConverterOpen] = useState(false);
+  const [converterTab, setConverterTab] = useState<CurrencyConverterTab>('converter');
+  const [fxVolatilityReport, setFxVolatilityReport] = useState<FxVolatilityReport | null>(
+    null,
+  );
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [recapOpen, setRecapOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -893,6 +906,57 @@ export default function App() {
           : start;
     return { startDate: start, endDate: end };
   }, [trip.startDate, trip.endDate, trip.expenses, todayStr]);
+
+  const defaultFxQuoteCurrency = useMemo(
+    () => inferVolatilityTargetCurrency(trip),
+    [trip],
+  );
+
+  const fxSettlementDate = useMemo(() => {
+    if (trip.lockedAt && /^\d{4}-\d{2}-\d{2}/.test(trip.lockedAt)) {
+      const lockDay = trip.lockedAt.slice(0, 10);
+      return lockDay >= tripDates.startDate ? lockDay : tripDates.endDate;
+    }
+    return tripDates.endDate;
+  }, [trip.lockedAt, tripDates.startDate, tripDates.endDate]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    fetchHistoricalRateSeries(
+      trip.currency,
+      defaultFxQuoteCurrency,
+      tripDates.startDate,
+      fxSettlementDate,
+      { signal: controller.signal, todayIso: todayStr },
+    )
+      .then((series) => {
+        if (!active) return;
+        const nextReport = analyzeFxVolatility(series, {
+          totalTripSpendMinor: totalSpendMinor,
+          baseCurrencyCode: trip.currency,
+          requestedStartDate: tripDates.startDate,
+          requestedEndDate: fxSettlementDate,
+        });
+        setFxVolatilityReport(nextReport);
+      })
+      .catch(() => {
+        // Silently skip background badge when offline or rate lookup fails
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    trip.currency,
+    defaultFxQuoteCurrency,
+    tripDates.startDate,
+    fxSettlementDate,
+    totalSpendMinor,
+    todayStr,
+  ]);
 
   const recurringExpenses = trip.recurringExpenses ?? [];
 
@@ -2754,7 +2818,23 @@ export default function App() {
       label: 'FX Currency Converter',
       subtitle: 'Convert amounts with live rates',
       keywords: ['exchange', 'rate', 'currency'],
-      onSelect: () => setConverterOpen(true),
+      onSelect: () => {
+        setConverterTab('converter');
+        setConverterOpen(true);
+      },
+    },
+    {
+      id: 'act-fx-volatility',
+      category: 'Actions',
+      label: 'FX Volatility Alert',
+      subtitle: fxVolatilityReport
+        ? fxVolatilityReport.headline
+        : 'Compare booking vs settlement exchange rates',
+      keywords: ['fx', 'volatility', 'shift', 'drift', 'booking', 'settlement', 'rate'],
+      onSelect: () => {
+        setConverterTab('volatility');
+        setConverterOpen(true);
+      },
     },
     {
       id: 'act-recap',
@@ -2946,7 +3026,15 @@ export default function App() {
           onUpdateTripDates={handleUpdateTripDates}
           onUpdateBudgetLimit={handleUpdateBudgetLimit}
           onChangeCurrency={handleChangeCurrency}
-          onOpenConverter={() => setConverterOpen(true)}
+          onOpenConverter={() => {
+            setConverterTab('converter');
+            setConverterOpen(true);
+          }}
+          onOpenVolatility={() => {
+            setConverterTab('volatility');
+            setConverterOpen(true);
+          }}
+          fxVolatilityReport={fxVolatilityReport}
           onOpenRecap={() => setRecapOpen(true)}
           isLocked={isTripLocked}
           lockedAt={trip.lockedAt}
@@ -3432,6 +3520,14 @@ export default function App() {
       <CurrencyConverterModal
         isOpen={converterOpen}
         tripCurrency={trip.currency}
+        initialTab={converterTab}
+        defaultQuoteCurrency={defaultFxQuoteCurrency}
+        bookingDate={tripDates.startDate}
+        settlementDate={fxSettlementDate}
+        totalTripSpendMinor={totalSpendMinor}
+        expenses={trip.expenses}
+        todayIso={todayStr}
+        onVolatilityReportChange={setFxVolatilityReport}
         onClose={() => setConverterOpen(false)}
       />
 

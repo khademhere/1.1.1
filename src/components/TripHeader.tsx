@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertOctagon,
   AlertTriangle,
   ArrowLeftRight,
@@ -48,6 +49,7 @@ import {
   isValidTripDate,
 } from '../utils/recurring';
 import { CATEGORY_LABELS, CATEGORY_ORDER, type SpendingTrend } from '../utils/settlement';
+import type { FxVolatilityReport } from '../utils/fxVolatility';
 
 interface TripHeaderProps {
   tripName: string;
@@ -84,6 +86,8 @@ interface TripHeaderProps {
   ) => void;
   onChangeCurrency: (currency: CurrencyCode) => void;
   onOpenConverter: () => void;
+  onOpenVolatility?: () => void;
+  fxVolatilityReport?: FxVolatilityReport | null;
   onOpenRecap?: () => void;
   isLocked?: boolean;
   lockedAt?: string;
@@ -126,6 +130,8 @@ export function TripHeader({
   onUpdateBudgetLimit,
   onChangeCurrency,
   onOpenConverter,
+  onOpenVolatility,
+  fxVolatilityReport,
   onOpenRecap,
   isLocked = false,
   lockedAt,
@@ -407,7 +413,7 @@ export function TripHeader({
               </button>
             </form>
           ) : (
-            <div className="mt-1 flex items-center gap-2.5">
+            <div className="mt-1 flex flex-wrap items-center gap-2.5">
               <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-balance">
                 {tripName}
               </h1>
@@ -432,6 +438,34 @@ export function TripHeader({
                   <Lock className="h-3 w-3" aria-hidden="true" />
                   <span>Locked</span>
                 </span>
+              )}
+              {onOpenVolatility && fxVolatilityReport && (
+                <button
+                  type="button"
+                  onClick={onOpenVolatility}
+                  data-testid="fx-volatility-badge"
+                  data-severity={fxVolatilityReport.severity}
+                  title={fxVolatilityReport.headline}
+                  aria-label={`${fxVolatilityReport.headline}. Open FX volatility breakdown`}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    fxVolatilityReport.severity === 'high'
+                      ? 'border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                      : fxVolatilityReport.severity === 'moderate'
+                        ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  }`}
+                >
+                  {fxVolatilityReport.severity === 'high' ? (
+                    <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  ) : fxVolatilityReport.direction === 'up' ? (
+                    <TrendingUp className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  ) : fxVolatilityReport.direction === 'down' ? (
+                    <TrendingDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Activity className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{fxVolatilityReport.badgeLabel}</span>
+                </button>
               )}
             </div>
           )}
