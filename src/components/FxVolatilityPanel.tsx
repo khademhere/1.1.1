@@ -25,6 +25,7 @@ import {
   fetchHistoricalRateSeries,
   formatSignedPercent,
 } from '../utils/fxVolatility';
+import { FxDriftSparkline } from './FxDriftSparkline';
 
 interface FxVolatilityPanelProps {
   tripCurrency: CurrencyCode;
@@ -62,7 +63,6 @@ export function FxVolatilityPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   useEffect(() => {
     setBaseCurrency(tripCurrency);
@@ -92,7 +92,6 @@ export function FxVolatilityPanel({
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    setHoveredIndex(null);
 
     fetchHistoricalRateSeries(
       baseCurrency,
@@ -210,46 +209,6 @@ export function FxVolatilityPanel({
     setQuoteCurrency(baseCurrency);
   };
 
-  // Build SVG sparkline geometry
-  const sparkline = useMemo(() => {
-    if (!report || report.points.length < 2) return null;
-    const width = 460;
-    const height = 112;
-    const padX = 10;
-    const padY = 14;
-    const innerW = width - padX * 2;
-    const innerH = height - padY * 2;
-
-    const minVal = report.minPoint.rate;
-    const maxVal = report.maxPoint.rate;
-    const span = maxVal - minVal || Math.max(minVal * 0.005, 0.0001);
-    const bookingRate = report.bookingPoint.rate;
-
-    const coords = report.points.map((pt, i) => {
-      const x = padX + (i / (report.points.length - 1)) * innerW;
-      const y = padY + (1 - (pt.rate - minVal) / span) * innerH;
-      return { x, y, pt, i };
-    });
-
-    const linePath = coords
-      .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
-      .join(' ');
-    const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(height - padY).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(height - padY).toFixed(1)} Z`;
-    const baselineY = padY + (1 - (bookingRate - minVal) / span) * innerH;
-
-    return { width, height, padX, padY, coords, linePath, areaPath, baselineY };
-  }, [report]);
-
-  const activePoint =
-    hoveredIndex !== null && report?.points[hoveredIndex]
-      ? report.points[hoveredIndex]
-      : report?.settlementPoint ?? null;
-
-  const activePointPct =
-    activePoint && report
-      ? ((activePoint.rate - report.bookingPoint.rate) / report.bookingPoint.rate) * 100
-      : 0;
-
   const quoteMeta = getConverterCurrencyMeta(quoteCurrency);
   const totalReceiptDriftMinor = receiptDrift.reduce((sum, item) => sum + item.deltaBaseMinor, 0);
 
@@ -282,7 +241,7 @@ export function FxVolatilityPanel({
           };
 
   return (
-    <div data-testid="fx-volatility-panel" className="space-y-4">
+    <div data-testid="fx-volatility-panel" className="space-y-3">
       {/* Currency Pair Selector */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-end">
         <div>
@@ -419,13 +378,13 @@ export function FxVolatilityPanel({
           </button>
         </div>
       ) : report ? (
-        <div className="space-y-3.5">
+        <div className="space-y-2.5">
           {/* Alert Banner */}
           <div
             role="status"
             data-testid="fx-volatility-alert-banner"
             data-severity={report.severity}
-            className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-xs ${severityStyles.banner}`}
+            className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${severityStyles.banner}`}
           >
             {report.severity === 'high' ? (
               <AlertTriangle
@@ -451,7 +410,7 @@ export function FxVolatilityPanel({
 
           {/* 3-KPI Strip */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
               <p className="text-[11px] font-medium text-slate-500">Booking Rate</p>
               <p
                 data-testid="fx-vol-booking-rate"
@@ -464,7 +423,7 @@ export function FxVolatilityPanel({
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
               <p className="text-[11px] font-medium text-slate-500">Settlement Rate</p>
               <p
                 data-testid="fx-vol-settlement-rate"
@@ -484,7 +443,7 @@ export function FxVolatilityPanel({
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
               <p className="text-[11px] font-medium text-slate-500">
                 {report.tripSpendImpactBaseMinor !== null
                   ? 'Est. Trip Impact'
@@ -521,123 +480,14 @@ export function FxVolatilityPanel({
             </div>
           </div>
 
-          {/* Interactive SVG Sparkline */}
-          {sparkline && (
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <span className="font-semibold text-slate-800">
-                    {report.base}/{report.quote} Rate History
-                  </span>
-                  <span className="mx-1.5 text-slate-300" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="text-slate-500">
-                    {report.points.length} ECB trading days
-                  </span>
-                </div>
-                {activePoint && (
-                  <span className="font-mono text-[11px] font-medium text-slate-700 tabular-nums">
-                    {activePoint.date}: {formatExchangeRate(activePoint.rate)}{' '}
-                    <span
-                      className={
-                        activePointPct > 0.05
-                          ? 'text-emerald-700'
-                          : activePointPct < -0.05
-                            ? 'text-rose-700'
-                            : 'text-slate-500'
-                      }
-                    >
-                      ({formatSignedPercent(activePointPct)})
-                    </span>
-                  </span>
-                )}
-              </div>
-
-              <svg
-                viewBox={`0 0 ${sparkline.width} ${sparkline.height}`}
-                role="img"
-                aria-label={`${report.base} to ${report.quote} historical exchange rate chart`}
-                className="h-28 w-full overflow-visible"
-                onMouseLeave={() => setHoveredIndex(null)}
-              >
-                <defs>
-                  <linearGradient id="fx-vol-area" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={severityStyles.fill} stopOpacity="0.45" />
-                    <stop offset="100%" stopColor={severityStyles.fill} stopOpacity="0.02" />
-                  </linearGradient>
-                </defs>
-
-                {/* Booking rate baseline */}
-                <line
-                  x1={sparkline.padX}
-                  x2={sparkline.width - sparkline.padX}
-                  y1={sparkline.baselineY}
-                  y2={sparkline.baselineY}
-                  stroke="#94a3b8"
-                  strokeWidth="1"
-                  strokeDasharray="4 4"
-                />
-
-                {/* Area fill & trend line */}
-                <path d={sparkline.areaPath} fill="url(#fx-vol-area)" />
-                <path
-                  d={sparkline.linePath}
-                  fill="none"
-                  stroke={severityStyles.stroke}
-                  strokeWidth="2.2"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-
-                {/* Hover / focus targets */}
-                {sparkline.coords.map((c) => {
-                  const isActive =
-                    hoveredIndex === c.i ||
-                    (hoveredIndex === null && c.i === sparkline.coords.length - 1);
-                  return (
-                    <g key={c.pt.date}>
-                      <circle
-                        cx={c.x}
-                        cy={c.y}
-                        r={isActive ? 4.5 : 2.5}
-                        fill={isActive ? severityStyles.stroke : '#ffffff'}
-                        stroke={severityStyles.stroke}
-                        strokeWidth={isActive ? 2 : 1.5}
-                        className="transition-all"
-                      />
-                      <rect
-                        x={c.x - 10}
-                        y={0}
-                        width={20}
-                        height={sparkline.height}
-                        fill="transparent"
-                        className="cursor-pointer"
-                        onMouseEnter={() => setHoveredIndex(c.i)}
-                      />
-                    </g>
-                  );
-                })}
-              </svg>
-
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[10.5px] font-mono text-slate-500 tabular-nums sm:flex sm:flex-nowrap sm:items-center sm:justify-between">
-                <span className="whitespace-nowrap">
-                  Low <strong className="text-slate-800">{formatExchangeRate(report.minPoint.rate)}</strong>{' '}
-                  <span className="text-slate-400">({report.minPoint.date.slice(5)})</span>
-                </span>
-                <span className="whitespace-nowrap">
-                  Avg <strong className="text-slate-800">{report.averageRate.toFixed(report.averageRate < 0.1 ? 5 : 2)}</strong>
-                </span>
-                <span className="whitespace-nowrap">
-                  High <strong className="text-slate-800">{formatExchangeRate(report.maxPoint.rate)}</strong>{' '}
-                  <span className="text-slate-400">({report.maxPoint.date.slice(5)})</span>
-                </span>
-                <span className="whitespace-nowrap sm:text-right">
-                  Swing <strong className="text-slate-800">{report.rangePercent.toFixed(2)}%</strong>
-                </span>
-              </div>
-            </div>
-          )}
+          {/* Interactive calendar-proportional exchange rate sparkline */}
+          <FxDriftSparkline
+            report={report}
+            effectiveStartDate={dateWindow.startDate}
+            effectiveEndDate={dateWindow.endDate}
+            expenses={expenses}
+            strokeColor={severityStyles.stroke}
+          />
 
           {/* Per-Receipt Foreign-Currency Drift Breakdown */}
           {receiptDrift.length > 0 && (

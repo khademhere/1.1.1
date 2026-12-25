@@ -168,9 +168,11 @@ export function CurrencyConverterModal({
         aria-modal="true"
         aria-labelledby="fx-converter-title"
         data-testid="currency-converter-modal"
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl"
+        className={`flex w-full max-h-[94vh] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl ${
+          activeTab === 'volatility' ? 'max-w-xl' : 'max-w-lg'
+        }`}
       >
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3">
           <div>
             <h2
               id="fx-converter-title"
@@ -196,7 +198,7 @@ export function CurrencyConverterModal({
           </button>
         </div>
 
-        <div className="border-b border-slate-200 px-5 py-2.5 bg-slate-50/60">
+        <div className="shrink-0 border-b border-slate-200 bg-slate-50/60 px-5 py-2">
           <div
             role="tablist"
             aria-label="FX tool mode"
@@ -235,7 +237,7 @@ export function CurrencyConverterModal({
           </div>
         </div>
 
-        <div className="space-y-4 p-5">
+        <div className="flex-1 overflow-y-auto space-y-4 px-5 py-4">
           {activeTab === 'volatility' ? (
             <FxVolatilityPanel
               tripCurrency={tripCurrency}
@@ -491,7 +493,7 @@ export function CurrencyConverterModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end border-t border-slate-200 px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-end border-t border-slate-200 bg-white px-5 py-2.5">
           <button
             type="button"
             onClick={onClose}
